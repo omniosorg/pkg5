@@ -10,10 +10,10 @@
 .\"
 .\" Copyright 2016, Joyent, Inc.
 .\" Copyright 2016, OmniTI Computer Consulting, Inc. All Rights Reserved.
-.\" Copyright 2023 OmniOS Community Edition (OmniOSce) Association.
+.\" Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 .\" Copyright 2026 EFit Partners
 .\"
-.Dd November 12, 2026
+.Dd November 28, 2026
 .Dt BHYVE 7
 .Os
 .Sh NAME
@@ -40,7 +40,11 @@ Supported attributes are:
 .Sm on
 .Xc
 .Pp
-This is a legacy option that no longer has any effect.
+Enable or disable the generation of ACPI tables by
+.Xr bhyve 8 .
+When disabled, the guest firmware supplies its own static ACPI tables.
+Defaults to
+.Cm on .
 .\" bhyve
 .It Ic bhyve Ar path
 .Pp
@@ -152,6 +156,22 @@ Example:
 .Sm off
 .Ic net=http , cdrom1 , disk , bootdisk , shell
 .Sm on
+.Pp
+When the UEFI bootrom is used with persistent UEFI variables
+.Pq see Ic uefivars ,
+the boot order is applied by updating the stored variables before the
+virtual machine is started.
+Without persistent UEFI variables, the boot order is instead passed to the
+firmware via the QEMU firmware configuration interface
+.Pq see Ic fwcfg
+and only the
+.Cm bootdisk ,
+.Cm disk Ns Op Ar N
+and
+.Cm cdrom Ns Op Ar N
+options can be used.
+In this case, the firmware discards boot entries for any other disks or
+network devices.
 .\" bootnext
 .It Ic bootnext Ar option
 .Pp
@@ -165,7 +185,8 @@ The
 .Ar option
 parameter is one of the
 .Ic bootorder
-values shown above for the UEFI bootrom.
+values shown above for the UEFI bootrom, subject to the same restrictions
+when persistent UEFI variables are disabled.
 .\" bootrom
 .It Ic bootrom Ar firmware
 .Pp
@@ -353,11 +374,34 @@ Any extra
 to be passed directly to the
 .Nm
 hypervisor.
-To add multiple options, create multiple attriutes with different values of
+To add multiple options, create multiple attributes with different values of
 .Ar N .
 If only a single extra option is required,
 .Ar N
 can be omitted.
+.\" fwcfg
+.It Ic fwcfg Ar bhyve Ns | Ns Ar qemu
+.Pp
+Selects the interface used to pass configuration information to the guest
+firmware.
+The
+.Cm qemu
+interface is required for passing
+.Xr bhyve 8 Ns 's
+ACPI tables and boot order to the firmware over the firmware configuration
+interface, and by the
+.Ic memattr
+option.
+Defaults to
+.Cm qemu ,
+or to
+.Cm bhyve
+when a CSM bootrom is in use, since the CSM firmware only supports the
+.Cm bhyve
+interface.
+It is an error to select
+.Cm qemu
+with a CSM bootrom.
 .\" hostbridge
 .It Ic hostbridge Ar type
 .Pp
@@ -372,12 +416,42 @@ Available options are:
 .It
 .Sy netapp
 .It
+.Sy none Pq no host bridge
+.It
 .Sy q35
 .It
 .Sm off
 .Sy vendor = Ar ID , Sy device = Ar ID
 .Sm on
 .El
+.Pp
+The default is
+.Sy none
+for virtual machines with a
+.Ic type
+of
+.Sy solaris .
+.\" memattr
+.It Ic memattr Ar on Ns | Ns Ar off
+.Pp
+When set to
+.Cm off ,
+the UEFI firmware is asked to remove the
+.Sy EFI_MEMORY_ATTRIBUTE_PROTOCOL
+before the guest operating system loader is started.
+Some older boot loaders do not handle this protocol correctly and crash during
+boot.
+This requires a UEFI bootrom with support for this option and
+.Ic fwcfg
+set to
+.Cm qemu .
+Defaults to
+.Cm on ,
+except for virtual machines with a
+.Ic type
+of
+.Sy solaris
+that meet these requirements.
 .\" memreserve
 .It Ic memreserve Ar on Ns | Ns Ar off
 When this option is enabled, memory is pre-allocated and retained even when
@@ -549,9 +623,8 @@ properties:
 .Bl -tag -width Ds
 .It Ic backend
 Specifies the backend to use.
-Currently the only valid backend is the
-.Qq Sy uscsi
-backend.
+Currently the only valid backend is
+.Cm uscsi .
 .It Ic ctl_ringsz
 The ring size of the control queue.
 .It Ic evt_ringsz
@@ -568,12 +641,11 @@ The maximum number of segments allowed in a single I/O request.
 .Pp
 Note that
 .Sy virtio-scsi
-controllers and their respective targets can currently not be referenced from
-the
-.Sy bootorder
+controllers and their targets cannot currently be referenced from the
+.Ic bootorder
 or
-.Sy bootnext
-properties.
+.Ic bootnext
+attributes.
 .\" scsi-target
 .It Ic scsi Ns Oo Ar N Oc Ns \&-target Ns Oo Ar M Oc Ar path
 .Pp
@@ -594,34 +666,26 @@ controller is configured,
 can be omitted.
 The target SCSI ID
 .Ar M
-can be freely assigned in the range
-.Ar [ 0, 255 ]
-and must be unique for each target within a single controller.
+can be freely assigned in the range 0 to 255 and must be unique within a
+single controller.
 .Pp
 Care must be taken that the device node at
 .Ar path
 is usable by the backend configured for the
 .Sy virtio-scsi
 controller it is attached to.
-E.g. a
+For example, a
 .Sy virtio-scsi
-controller
-using the
-.Sy uscsi
+controller using the
+.Cm uscsi
 backend requires target devices that support the
-.Xr uscsi 4i
-interface, such as devices connected through
-.Sy FibreChannel ,
-.Sy SCSI ,
-.Sy SAS ,
-.Sy SATA ,
-.Sy USB mass storage ,
-or
-.Sy iSCSI ,
-just to name a few.
+.Xr uscsi 4I
+interface, such as devices connected through Fibre Channel, SCSI, SAS, SATA,
+USB mass storage or iSCSI.
+ZFS volumes do not support this interface.
 .Pp
 Note that the
-.Sy uscsi
+.Cm uscsi
 backend for
 .Sy virtio-scsi
 requires the
@@ -630,6 +694,20 @@ privilege to be able to open a device node, which needs to be explicitly
 enabled in the zone configuration using the
 .Sy limitpriv
 property.
+.\" strictmsr
+.It Ic strictmsr Ar on Ns | Ns Ar off
+.Pp
+When set to
+.Cm off ,
+guest accesses to unimplemented model-specific registers
+.Pq MSRs
+are ignored instead of causing a fault.
+Defaults to
+.Cm on ,
+except for virtual machines with a
+.Ic type
+of
+.Sy openbsd .
 .\" type
 .It Ic type Ar type
 .Pp
@@ -638,14 +716,33 @@ This needs to be set for some guest operating systems so that things are
 set up as they expect.
 For most guests, this can be left unset.
 Supported values are:
-.Bl -bullet
-.It
-.Sy generic Pq default
-.It
-.Sy openbsd
-.It
-.Sy windows
+.Bl -tag -width Ds
+.It Sy generic
+The default.
+.It Sy openbsd
+Defaults
+.Ic strictmsr
+to
+.Cm off .
+.It Sy solaris
+Defaults
+.Ic hostbridge
+to
+.Sy none ,
+and
+.Ic memattr
+to
+.Cm off
+where that is supported.
+.It Sy windows
+Places the LPC device in PCI slot 31 and keeps the CD-ROM in slot 3, as
+required by Windows guests.
 .El
+.Pp
+Attributes set explicitly in the zone configuration take precedence over
+these type defaults.
+An unrecognised type is treated as
+.Sy generic .
 .It Xo Ic uefivars
 .Sm off
 .Ar on | off
@@ -705,18 +802,38 @@ See the
 .Sx EXAMPLES
 section below.
 .\" virtio-console
-.It Ic virtio-console Ns Oo Ar N Oc Ar name Ns = Ns path
+.It Ic virtio-console Ns Oo Ar N Oc Ar name Ns = Ns Ar path
 .Pp
 Configures a named virtio-console device.
 The
 .Ar name
-is the name of the device as seen by the guest,
+is the name of the device as seen by the guest and
 .Ar path
 is the path to a socket in the zone to be used for I/O.
+Up to four devices can be configured by creating multiple attributes with
+different values of
+.Ar N .
+If only a single device is required,
+.Ar N
+can be omitted.
 .Pp
 See the
 .Sx EXAMPLES
 section below.
+.\" virtio-mode
+.It Ic virtio-mode Ar mode
+.Pp
+Selects the interface presented by VirtIO devices which support both the
+legacy and modern VirtIO specifications.
+Available modes are:
+.Bl -tag -width transitional
+.It Sy transitional Pq default
+Devices present both the legacy and modern interfaces.
+.It Sy modern
+Devices present only the modern interface.
+.It Sy legacy
+Devices present only the legacy interface.
+.El
 .\" vga
 .It Ic vga Ar off Ns | Ns Ar on Ns | Ns Ar io
 .Pp

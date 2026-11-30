@@ -10,9 +10,9 @@
 .\"
 .\" Copyright 2016, Joyent, Inc.
 .\" Copyright 2016, OmniTI Computer Consulting, Inc. All Rights Reserved.
-.\" Copyright 2023 OmniOS Community Edition (OmniOSce) Association.
+.\" Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 .\"
-.Dd June 3, 2023
+.Dd November 28, 2026
 .Dt EMU 7
 .Os
 .Sh NAME
@@ -235,6 +235,25 @@ Available options are:
 .It
 .Sy virtio Pq default
 .El
+.\" machine
+.It Ic machine Ar type Ns Op , Ns Ar options
+.Pp
+Selects the machine type to be emulated, along with any machine
+.Ar options ,
+and is passed to the hypervisor as its
+.Fl machine
+option.
+The available machine types depend on the emulated architecture.
+If this attribute is not set, the hypervisor's default machine type for the
+architecture is used.
+.Pp
+When the
+.Sy q35
+machine type
+.Pq or a versioned Sy pc-q35- Ns Ar version No type
+is selected, an empty PCI express root port is also added so that guests
+such as illumos detect a PCI express root complex and can use MSI and MSI-X
+interrupts.
 .\" netif
 .It Ic netif Ar type
 .Pp
@@ -249,6 +268,16 @@ Available options are:
 .It
 .Sy e1000
 .El
+.\" netopts
+.It Ic netopts Ar options
+.Pp
+Additional
+.Ar options
+to be appended to the network backend configuration for each of the zone's
+network interfaces.
+For example, setting this to
+.Sy queues=4
+configures multiple queues for each interface.
 .\" password
 .It Xo Ic password
 .Sm off
@@ -299,7 +328,7 @@ Any extra
 to be passed directly to the
 .Nm
 hypervisor.
-To add multiple options, create multiple attriutes with different values of
+To add multiple options, create multiple attributes with different values of
 .Ar N .
 If only a single extra option is required,
 .Ar N
@@ -324,6 +353,14 @@ to attach a virtio random number generator
 .Pq RNG
 to the guest
 .Pq default: Ar off .
+.\" rtc
+.It Ic rtc Ar options
+.Pp
+Options for the emulated real-time clock, passed to the hypervisor as its
+.Fl rtc
+option.
+The default value, if this attribute is not specified, is
+.Sy base=utc .
 .\" sshkey
 .It Xo Ic sshkey
 .Sm off
