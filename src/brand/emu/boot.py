@@ -13,7 +13,7 @@
 #
 # }}}
 
-# Copyright 2023 OmniOS Community Edition (OmniOSce) Association.
+# Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 import getopt
 import bootlib
@@ -53,6 +53,7 @@ opts = {
     'console':          'zconsole,id=console0',
     'cpu':              None,
     'diskif':           'virtio',
+    'machine':          None,
     'netif':            'virtio',
     'netopts':          None,
     'ram':              '1G',
@@ -233,6 +234,19 @@ args.extend(
         opts["cpu"],
     ]
 )
+
+# Machine type
+
+if opts["machine"]:
+    args.extend(["-machine", opts["machine"]])
+    # A guest such as illumos only treats the root complex as PCI express,
+    # and enables MSI/MSI-X, if it finds a PCIe capability on bus 0, and none
+    # of the q35 integrated devices have one. An empty root port is enough.
+    mtype = opts["machine"].split(",")[0]
+    if mtype.startswith("type="):
+        mtype = mtype[5:]
+    if mtype == "q35" or mtype.startswith("pc-q35-"):
+        args.extend(["-device", "pcie-root-port,id=rp0,chassis=1"])
 
 ser = uuid
 
