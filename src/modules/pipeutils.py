@@ -452,6 +452,8 @@ class _PipedTransport(rpc.Transport):
     """Create a Transport object which can create new PipedHTTP
     connections via an existing pipe."""
 
+    max_response_size = 0
+
     def __init__(self, fd, http_enc=True):
         self.__pipe_file = PipeFile(fd, "client-transport")
         self.__http_enc = http_enc
@@ -570,6 +572,11 @@ class _PipedServer(socketserver.BaseServer):
 
 class _PipedHTTPRequestHandler(SimpleRPCRequestHandler):
     """Piped RPC request handler that uses HTTP encapsulation."""
+
+    # A PipeSocket has no timeouts, and the peer is another pkg process which
+    # may be idle for a long time between calls.
+    timeout = None
+    request_timeout = None
 
     def setup(self):
         """Prepare to handle a request."""
