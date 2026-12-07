@@ -18,6 +18,7 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 Chapter 5
 ---------
@@ -43,17 +44,20 @@ installed on the machine:
   * Determine the system end-state
   * Run basic checks
   * Run the solver
-  * Optimize the solver results
+  * Optimise the solver results
   * Evaluate actions
   * Download content
   * Execute actions
   * Process actuators
 
 When operating on the global zone, during execution of the steps above, |pkg|
-can execute operations on any non-global zones on the machine, for example
+can execute operations on any non-global zones on the machine whose images are
+linked to that of the global zone, for example
 to ensure that dependencies are correct between the global and non-global zones,
-or to download content or execute actions for non-global zones.  *Chapter 12*
-has more detail about zones.
+or to download content or execute actions for non-global zones.  |pkg| completes
+each stage for the global zone and the affected zones before it starts the
+next.  This way, it finds a problem in any image before it changes any of them.
+*Chapter 12* has more detail about zones.
 
 In the following sections, we'll describe each of these steps.
 
@@ -87,12 +91,15 @@ Determine the System End State
        # pkg update "*@latest"
 
    This command defines the end state more exactly, and can produce more
-   directed error messages.
+   directed error messages.  ``pkg update -vv`` does something similar for
+   you.  It finds the installed packages that have a newer version available
+   and asks for the latest version of each.  If the update is not possible,
+   the messages name the packages that are in the way.
 
 Run Basic Checks
 ````````````````
 
-   The desired end state of the system is reviewed to make sure that a 
+   The desired end state of the system is reviewed to make sure that a
    solution appears possible.  During this basic review, |pkg| checks that a
    plausible version exists of all dependencies, and that desired packages
    do not exclude each other.
@@ -103,7 +110,7 @@ Run Basic Checks
 Run the Solver
 ``````````````
 
-   The solver forms the core of the computation engine used by |pkg7|
+   The solver forms the core of the computation engine used by |pkg|
    to determine the packages that can be installed, updated or removed,
    given the constraints in the image and constraints introduced by any
    new packages for installation.
@@ -113,7 +120,7 @@ Run the Solver
 
    The various possible choices for all the packages are assigned
    boolean variables, and all the dependencies between those packages,
-   any required packages, etc. are cast as boolean expressions in 
+   any required packages, etc. are cast as boolean expressions in
    conjunctive normal form.
 
    The set of expressions generated is passed to |MiniSAT|. If MiniSAT
@@ -122,7 +129,11 @@ Run the Solver
    the reasons that each possible choice was eliminated.
 
    If the currently installed set of packages meet the requirements but
-   no other does, |pkg| will report that there is nothing to do.
+   no other does, |pkg| will report that there is nothing to do.  If
+   ``pkg update`` finds that there is nothing to do even though newer versions
+   of installed incorporations are available, it reports instead that no
+   solution was found to update to the latest available versions, and exits
+   with status 9.  See `Troubleshooting`_ below.
 
    As mentioned in a previous section, the error message generation and
    specificity is determined by the inputs to |pkg|.  Being as specific as
@@ -130,12 +141,12 @@ Run the Solver
    messages.
 
    If on the other hand  MiniSAT finds a possible solution, we begin
-   optimization.
+   optimisation.
 
-Optimize the Solver Results
+Optimise the Solver Results
 ```````````````````````````
 
-   The optimization phase is necessary because there is no way of
+   The optimisation phase is necessary because there is no way of
    describing some solutions as more desirable than others to a SAT
    solver.
 
@@ -176,14 +187,18 @@ Evaluate Actions
    * editable files moving between packages are correctly handled
      so that any user edits are not lost.
 
-   * the action lists are sorted so that removals, additions and 
+   * the action lists are sorted so that removals, additions and
      updates occur in the correct order.
- 
+
    All the currently installed packages are then cross-checked to
    make sure that no packages conflict.  That is, ensuring that two
-   packages do not attempt to deliver a file to the same location, 
+   packages do not attempt to deliver a file to the same location,
    ensuring that directory attributes for the same directory agree
    between packages, etc.
+
+   Actions which deliver to a path that matches one of the patterns in the
+   ``exclude-patterns`` image property are removed from the plan at this
+   point.  This is used in sparse zones; see *Chapter 12*.
 
    If conflicts exist, these are reported and |pkg| exits with an error message.
 
@@ -204,9 +219,9 @@ Download Content
    the amount of content to be retrieved is large.
 
    Once downloading is complete, if the change is to be applied to
-   a live system (image is rooted at '/') and a reboot is required,
-   the running system is cloned and the target image is switched to
-   the clone.
+   a live system (image is rooted at '/') and a new boot environment is
+   required, the running system is cloned and the target image is switched to
+   the clone.  See `Boot Environments`_ below.
 
 Execute Actions
 ```````````````
@@ -230,8 +245,359 @@ Process Actuators
 
    If we're updating a live system, any pending actuators are executed
    at this point.  These are typically SMF service restarts and refreshes.
-   Once these are launched, we update the local search indicies.   We discuss
-   actuators in more detail in *Chapter 9*
+   Once these are launched, we update the local search indices, if the image
+   has any.   We discuss actuators in more detail in *Chapter 9*
 
    Lastly, if needed, we update the boot archive.
 
+   Each time that an image is modified, the modification time of the file
+   ``/var/pkg/modified`` is updated.  Other software can watch this file in
+   order to notice that the packages which are installed have changed.
+
+
+Boot Environments
+~~~~~~~~~~~~~~~~~
+
+A *boot environment* (BE) is a bootable copy of the operating system.  It is
+a clone of the root file system and the file systems beneath it, and you can
+choose which one to boot.  Boot environments are managed with |beadm|.  When
+|pkg| works on the running system, it uses them in two ways.
+
+A *new boot environment* is a clone of the running one.  |pkg| applies the
+changes to the clone and does not touch the running system.  The changes take
+effect when you reboot into the new BE.  |pkg| creates a new BE when the plan
+updates or removes an action tagged with the ``reboot-needed`` actuator (see
+*Chapter 9*).  Kernel modules are tagged this way.
+
+A *backup boot environment* is a clone taken before |pkg| modifies the running
+system in place.  If something goes wrong, you can boot the backup to get back
+to where you started.  By default |pkg| creates a backup BE when an operation
+changes packages that are already installed.  It does not create one when it
+only installs new packages or removes packages.
+
+Packages can only be installed into file systems that are part of the boot
+environment.  Data that is shared between BEs has to live in a file system
+outside the BE, and cannot be delivered by a package.
+
+The following options control this behaviour.  They are accepted by the
+subcommands that change the packaged content of an image, such as ``install``,
+``uninstall``, ``update``, ``change-facet``, ``change-variant``,
+``set-mediator``, ``fix`` and ``revert``:
+
+    ``--be-name`` *name*
+        Use the given name for the new BE.  This also requires that a new BE
+        be created.
+
+    ``--require-new-be``, ``--deny-new-be``
+        Always create a new BE, or never do so.  If a new BE is denied and
+        the operation requires one, |pkg| stops with the message "The
+        proposed operation cannot be performed on a live image." and exits
+        with status 5.
+
+    ``--no-be-activate``
+        Do not make the new BE the one that is used at the next boot.
+
+    ``-t``, ``--temp-be-activate``
+        Activate the new BE for the next boot only.  If the new BE does not
+        work, rebooting again returns to the previous one.
+
+    ``--require-backup-be``, ``--no-backup-be``, ``--backup-be-name`` *name*
+        Always or never create a backup BE, or specify its name.
+
+The defaults are set by image properties, which are changed with
+``pkg set-property``:
+
+    ``be-policy``
+        ``default`` and ``create-backup`` give the behaviour described above.
+        ``when-required`` creates a new BE only if one is needed and does
+        not create backup BEs.  ``always-new`` performs every operation in a
+        new BE.
+
+    ``auto-be-name``
+        A template for the name of a new BE when ``--be-name`` is not given.
+        On OmniOS the default is ``omnios-r%r``, where ``%r`` is replaced by
+        the release of the operating system that is being updated to.  If
+        the update does not change the release, the template is not used and
+        the name is derived from that of the current BE.  A
+        template of the form ``time:``\ *format* is expanded with
+        ``strftime(3C)``.  See the |pkg| man page for the other tokens.
+
+    ``temp-be-activation``
+        If ``True``, new BEs are activated for the next boot only, as though
+        ``-t`` had been given.
+
+The plan that |pkg| prints shows what will happen::
+
+                Packages to update:             12
+           Create boot environment:            Yes
+         Activate boot environment:            Yes
+          Name of boot environment: omnios-r151056
+    Create backup boot environment:             No
+
+Use ``reboot-needed`` sparingly in your packages.  Every update of a package
+that has it will need a reboot.
+
+
+Troubleshooting
+~~~~~~~~~~~~~~~
+
+When |pkg| cannot find a set of packages to satisfy a request, it tells you
+why.  The messages use the terms from *Chapter 3* and *Chapter 6*, so it helps
+to know the dependency types.
+
+By default |pkg| reports the *root causes* of the failure.  These are the
+packages that were rejected for a reason of their own, not just because
+something they depend on was rejected.  The output looks like this::
+
+    pkg install: No matching version of web/server/myserver can be installed.
+
+    This is due to the following root cause(s):
+
+      Package: pkg://mypublisher/library/mylib@3.0-1.0
+      Reason:  This version is excluded by installed incorporation
+               consolidation/myincorp@1.0-1.0
+      Blocks:  pkg://mypublisher/web/server/myserver@2.4.1-1.0
+               ('require' dependency on library/mylib@3.0)
+
+    The above led to the rejection of 2 package versions in total.
+    Re-run the operation with the -v option to see all of the rejected
+    packages and detailed reasons.
+
+Here we asked for a server that needs version 3.0 of a library.  That version
+cannot be installed, because an installed incorporation holds the library at a
+different version.  To fix this, update the incorporation as well, or ask for
+a version of the server that works with the installed library.
+
+With the ``-v`` option, |pkg| shows all of the packages that it considered
+and rejected, as a tree::
+
+    pkg install: No matching version of web/server/myserver can be installed:
+      Reject:  pkg://mypublisher/web/server/myserver@2.4.1-1.0
+      Reason:  No version matching 'require' dependency library/mylib@3.0 can
+               be installed
+        ----------------------------------------
+        Reject:  pkg://mypublisher/library/mylib@3.0-1.0
+        Reason:  This version is excluded by installed incorporation
+                 consolidation/myincorp@1.0-1.0
+        ----------------------------------------
+
+(Long lines in these examples have been wrapped to fit the page.)
+
+Some of the reasons that are reported, and what they mean, are:
+
+``This version is excluded by installed incorporation ...``
+    An ``incorporate`` dependency in an installed package does not allow
+    this version, and the incorporation itself was not part of the request.
+
+``Excluded by proposed incorporation ...``
+    As above, but the incorporation is one that is being installed or updated
+    as part of this operation.
+
+``This version is excluded by a freeze on ... at version ...``
+    The administrator has frozen the package with ``pkg freeze``.  The
+    message includes the reason which was recorded when the freeze was made.
+
+``No version matching 'require' dependency ... can be installed``
+    The package requires another package, and all of the versions of that
+    package which would do have themselves been rejected.  The reasons for
+    those rejections follow, indented.
+
+``No version for 'require' dependency on ... can be found``
+    The package requires another package which none of the configured
+    publishers provide at a suitable version.  This often indicates that a
+    publisher is missing from the image.
+
+``All acceptable versions of 'require' dependency on ... are obsolete``
+    The package requires a package which has been made obsolete.
+
+``Package contains 'exclude' dependency ... on installed package``
+    The package declares that it cannot be installed along with something
+    that is already installed.
+
+``Package supports image variant ... but doesn't support this image's ...``
+    The package does not declare support for the value of a variant that is
+    set in this image; for example, it cannot be installed in a non-global
+    zone.
+
+``Currently installed package '...' is from sticky publisher '...'``
+    A newer version exists, but from a different publisher to the one that
+    the installed version came from.  Publishers are *sticky* by default,
+    which means that a package is only updated from the publisher that it was
+    installed from.
+
+``Uninstalled fmri ... can only be installed if explicitly requested``
+    The package has ``pkg.depend.explicit-install`` set; see *Chapter 6*.
+
+``Installed version in root image is too old for origin dependency ...``
+    An ``origin`` dependency is not satisfied.
+
+Messages that refer to the global zone or to a parent image are described in
+*Chapter 12*.
+
+``pkg update`` with no package names updates what it can.  A package that
+cannot be updated is not an error.  But if no packages can be updated, and
+newer versions of key installed packages are available, |pkg| prints the
+following and exits with status 9::
+
+    No solution was found to satisfy constraints
+    No solution found to update to latest available versions.
+    This may indicate an overly constrained set of packages are installed.
+
+    latest incorporations:
+    ...
+
+The following techniques are useful in finding out more:
+
+  * Name the versions that are wanted, as described earlier in this chapter,
+    or use ``pkg update -vv``.
+
+  * Use ``-n`` to produce a plan without making any change, and ``-v`` to
+    show which packages, services, mediators and editable files would be
+    affected, or the full list of rejected packages if no plan can be made.
+
+  * ``pkg list -af`` *package* shows all of the versions of a package that
+    are known, including those which cannot be installed in this image, and
+    ``pkg contents -rt depend`` *package* shows the dependencies of a package
+    in a repository.
+
+  * ``pkg freeze``, ``pkg avoid``, ``pkg facet`` and ``pkg variant`` show the
+    settings of the image that influence the solver.
+
+|pkg| exits with one of the following values, which scripts should check:
+
+    ===== ============================================================
+    Value Meaning
+    ===== ============================================================
+    0     The command succeeded.
+    1     An error occurred.
+    2     An invalid command line option was specified.
+    3     Multiple operations were requested, but only some succeeded.
+    4     No changes were made; there was nothing to do.
+    5     The operation cannot be performed on a live image.
+    6     A licence which must be accepted was not accepted.
+    7     The image is in use by another process.
+    8     One or more SMF actuators timed out.
+    9     No solution could be found which satisfies the constraints
+          of the installed and requested packages.
+    10    The packaging system itself is out of date, and must be
+          updated before the operation can be performed.
+    11    The changes were applied to a new boot environment, but
+          that boot environment could not be activated.
+    99    An unanticipated exception occurred.
+    ===== ============================================================
+
+Note that "nothing to do" is status 4, not 0.  To get 0 instead, set the
+environment variable ``PKG_SUCCESS_ON_NOP`` to any non-empty value.
+
+Scripts should not try to read the messages that |pkg| prints for people.
+Most of the subcommands that modify an image, and ``pkg verify``, accept
+``--parsable=0``.  This prints a description of the plan as a single JSON
+object.
+
+
+Other Operations
+~~~~~~~~~~~~~~~~
+
+This section introduces some other |pkg| operations that are useful when
+developing and testing packages.  The |pkg| man page describes them in full.
+
+Using a Repository Temporarily
+``````````````````````````````
+
+The ``-g`` option names a repository or package archive to use for one
+command, in addition to the publishers configured in the image.  It works with
+``pkg install``, ``pkg update``, ``pkg list``, ``pkg info`` and
+``pkg contents``, and is a quick way to test a package that you have just
+built::
+
+    # pkg install -g /scratch/my-repository mypkg
+
+You cannot use ``-g`` to modify an image that has linked child images, such as
+a global zone with ``lipkg`` or ``sparse`` zones.  See *Chapter 12*.
+
+Downgrading
+```````````
+
+``pkg update`` also accepts a version older than the one installed, for
+example ``pkg update mypkg@1.0``.  It downgrades the package if the
+dependencies of the other installed packages allow it.  *Chapter 10* describes
+what happens to configuration files.
+
+Verifying and Repairing
+```````````````````````
+
+``pkg verify`` checks that the installed content of a package matches its
+manifest.  ``pkg fix`` repairs any differences.  If your package delivers an
+SMF service that modifies files, run ``pkg verify`` after the service has run.
+This checks that all of the files it changes are marked as editable.
+
+``pkg verify -p`` *path* checks only the action that delivers that path.
+``pkg verify --unpackaged`` also reports files and directories that no
+package delivers.  Use it to check that your self-assembly does not leave
+unexpected files behind.
+
+``pkg revert`` puts files back as they were delivered.  Give it the paths of
+the files or, with ``--tagged``, the name of a ``revert-tag``.  See
+*Chapter 3*.
+
+Installing Only the Named Packages
+``````````````````````````````````
+
+``pkg exact-install`` installs the named packages and their dependencies, and
+*removes all other packages* from the image.  It is a way to return a test
+image to a known state.  Use ``-n`` first to see what it would do.
+
+Manually and Automatically Installed Packages
+`````````````````````````````````````````````
+
+|pkg| remembers which packages were named on the command line when they were
+installed.  These are *manually installed*, and ``pkg list`` shows them with
+an ``m`` flag.  Packages that were only installed as dependencies do not have
+the flag.
+
+``pkg autoremove`` uninstalls packages that were not manually installed and
+that no installed package needs.  A package is needed if it is the target of a
+``require``, ``conditional`` or ``optional`` dependency.  Removing packages
+can leave others unneeded, so you might have to run it more than once.
+
+Some related commands:
+
+  * ``pkg list -r`` shows the packages that no other installed package
+    requires.
+
+  * ``pkg list -R`` also includes packages that are only the target of an
+    ``optional`` dependency, with an ``S`` flag.
+
+  * ``pkg list -m`` and ``pkg list -M`` show the manually and automatically
+    installed packages.
+
+  * ``pkg flag -m`` and ``pkg flag -M`` set and clear the flag.
+
+You do not need to do anything in your package to support this.  But if your
+software needs another package at run time, declare a ``require`` dependency
+on it.  A ``group`` or ``require-any`` dependency does not protect a package
+from ``pkg autoremove``.
+
+Applying a Hot-fix
+``````````````````
+
+``pkg apply-hot-fix`` takes a package archive, as a file or a URL.  It updates
+each installed package that is also in the archive to the version in the
+archive.  While it runs, it adds the archive as a temporary origin for the
+publisher, in the image and in its linked zones.  This is how a fix can be
+delivered to a system before it is published to the main repository::
+
+    # pkg apply-hot-fix https://downloads.example.com/hotfix-1234.p5p
+
+All of the packages in the archive must be from a single publisher.
+
+Reducing the Size of an Image
+`````````````````````````````
+
+``pkg dehydrate`` removes the files and hard links that could be downloaded
+again.  It keeps editable files and the package metadata.  ``pkg rehydrate``
+puts the files back.  These are meant for building compact images for
+distribution, and are used with ``-R`` on an image that is not running.  See
+the ``dehydrate`` attribute of the ``file`` action in *Chapter 3*.
+
+``pkg clean`` removes the files that |pkg| has downloaded and cached.

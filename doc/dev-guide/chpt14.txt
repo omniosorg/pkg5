@@ -18,6 +18,7 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 Chapter 14
 ----------
@@ -42,7 +43,7 @@ to function normally since instead of forcing IPS to ignore changes,
 packages reflect the correct, installed state of the system.
 
 Of course, running a system with a republished package can cause
-issues with the support organization if any connection is suspected
+issues with the support organisation if any connection is suspected
 between observed problems and the modified package.
 
 The basic steps are as follows:
@@ -50,7 +51,9 @@ The basic steps are as follows:
  1. Use |pkgrecv| to download the package to be re-published in a *raw* format
     to a specified directory.  All of the files are named by their hash value,
     and the manifest is named ``manifest``.  Remember to set any required
-    proxy configuration in the ``http_proxy`` environment variable.
+    proxy configuration in the ``http_proxy`` environment variable.  By
+    default |pkgrecv| retrieves every version of a package that is in the
+    repository; use ``-m latest`` to retrieve only the newest.
 
  2. Use |pkgmogrify| to modify the manifest in the desired manner.  Any
     timestamp from the internal package FMRI should be removed to prevent
@@ -86,9 +89,10 @@ to be ‘"IPS has lots of features"’ instead of whatever was there originally,
 and republish to our new repository::
 
     $ mkdir republish; cd republish
-    $ pkgrecv -d . --raw -s http://pkg.oracle.com/solaris/release package/pkg
+    $ pkgrecv -d . --raw -m latest -s https://pkg.omnios.org/r151056/core/ \
+        package/pkg
     $ cd package*    # package name contains a '/', and is url-encoded.
-    $ cd *           # we pulled down just the latest package by default
+    $ cd *           # we pulled down just the latest version
     $ cat > fix-pkg
     # change value of pkg.summary
     <transform set name=pkg.summary -> edit value '.*' "IPS has lots of features">
@@ -109,7 +113,7 @@ name.
 
 This can be useful, for example, when consolidating the packages from several
 different development teams' repositories into a single repository for
-integration testing, a model that was used during development of Oracle Solaris.
+integration testing.
 
 Again, this can be achieved using the steps in *Example 1*, using
 ``pkgrecv --raw``, running a |pkgmogrify| transform on the resulting
@@ -133,7 +137,7 @@ way::
     pkgrepo -s mypublisher set publisher/prefix=mypublisher
     mkdir incoming
     for package in $(pkgrecv -s ./development-repo --newest); do
-        pkgrecv -s development-repo -d incoming --raw $package
+        pkgrecv -s development-repo -d incoming --raw -m latest $package
     done
 
     for pdir in incoming/*/* ; do
@@ -145,3 +149,100 @@ If necessary, we could modify this script to select only certain packages,
 make additional changes to the versioning scheme of the packages, and show
 progress as it republishes each package, for example.
 
+
+Example 3: Transform Packages While Copying Them
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+If we are only changing package metadata, and not content, we can combine the
+steps above.  The ``--mog-file`` option to |pkgrecv| applies a file of
+|pkgmogrify| transforms to each manifest as it copies the package from one
+repository to another.
+
+We can replace the script in *Example 2* with::
+
+    $ pkgrepo create mypublisher
+    $ pkgrepo -s mypublisher set publisher/prefix=mypublisher
+    $ pkgrecv -s development-repo -d mypublisher -m latest \
+        --mog-file change-pub.mog '*'
+
+This differs from republishing with |pkgsend| in a few ways:
+
+  * The packages keep their original timestamps.
+
+  * Signatures are removed from the transformed packages automatically.
+
+  * The transforms cannot add actions that have a payload, such as ``file``
+    actions.  There is no place to get the content from.
+
+  * Macros cannot be used in the transform file, since there is no ``-D``
+    option.  A file named in an include rule must have an absolute path, or
+    one relative to the current directory.
+
+The ``--mog-file`` option can be given more than once.
+
+Other Repository Operations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Here are some other tools that help when you maintain a repository of
+republished packages, or a local copy of another repository.
+
+Copying a Repository
+````````````````````
+
+``pkgrecv --clone`` makes the destination repository a copy of the source.
+Unlike a normal |pkgrecv|, it *removes* packages from the destination that are
+not in the source.  It also copies the catalogue instead of rebuilding it, so
+clients see the same thing in both::
+
+    $ pkgrepo create /export/mirror
+    $ pkgrecv -s https://pkg.example.com/release/ -d /export/mirror \
+        --clone -p mypublisher
+
+Use ``pkgrepo diff`` to confirm that two repositories hold the same packages.
+The SMF service ``svc:/application/pkg/mirror`` uses |pkgrecv| to keep a local
+repository up to date with a remote one at regular intervals.
+
+Removing Packages
+`````````````````
+
+``pkgrepo remove`` removes packages from a file repository, and
+``pkgrepo remove-publisher`` removes a publisher and all of its packages.
+Removing a package from a repository does not remove it from the systems
+where it is installed.  Those systems can then no longer repair the package
+with ``pkg fix``.  To withdraw a package from use, publish a newer version
+that is obsolete.  See *Chapter 10*.
+
+Checking a Repository
+`````````````````````
+
+``pkgrepo verify`` checks a repository.  It checks that each file has the
+content that the manifests describe, that the manifests are well formed, that
+signatures are valid, and that the dependencies of each package can be
+satisfied from the repository.  ``pkgrepo fix`` moves damaged content out of
+the way and reports the packages that need to be published again.
+
+Avoiding Unnecessary Updates
+````````````````````````````
+
+A build system that rebuilds all of its packages each time produces a new
+version of each one, with a new timestamp.  Most of them have the same content
+as before.  If we publish them all, systems download and install many updates
+that change nothing.
+
+|pkgsurf| solves this.  It compares a newly built repository, the *target*,
+with the repository of released versions, the *reference*.  If a package in
+the target has the same content as the latest version in the reference,
+|pkgsurf| replaces its manifest with the one from the reference.  This
+restores the old version and timestamp.  It adjusts dependencies in other
+packages to match.  Afterwards, the target only has new versions of the
+packages that have really changed::
+
+    $ pkgsurf -s /build/repo -r https://pkg.example.com/release/ -n
+    $ pkgsurf -s /build/repo -r https://pkg.example.com/release/
+
+If the dependencies of a package differ between the two repositories, the
+package only counts as unchanged if the packages it depends on are unchanged
+too.  Use ``-i`` to leave attributes that differ in each build, such as a
+changeset identifier, out of the comparison.  |pkgsurf| modifies the target
+repository in place and this cannot be undone.  Try it with ``-n`` first, or
+work on a copy.

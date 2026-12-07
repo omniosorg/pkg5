@@ -18,19 +18,29 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 Chapter 13
 ----------
 
-How IPS Features Are Used when Packaging the Oracle Solaris OS
-..............................................................
+How IPS Features Are Used when Packaging OmniOS
+...............................................
 
-This chapter describes how Oracle uses IPS to package Oracle Solaris, and how
+This chapter describes how IPS is used to package OmniOS, and how
 the various dependency types are used to define working package sets for the OS.
 
 We include this chapter to give another concrete example of how IPS can be used
 to manage a complex set of software, and talk about some of the IPS features
-that were used.
+that were used.  IPS was first developed to package Oracle Solaris 11.  That,
+and other distributions that use it, such as OpenIndiana, differ from OmniOS
+in the details described here.
+
+OmniOS is built from two bodies of source.  The kernel and the core of the
+userland come from illumos (the ``illumos-omnios`` repository).  illumos has
+its own build system, and delivers several hundred packages from manifests
+kept alongside the source.  The rest of the system is third-party software.
+It is built by a framework called ``omnios-build``, where a short build script
+describes each package.
 
 Versioning
 ~~~~~~~~~~
@@ -39,183 +49,253 @@ In *Chapter 3* we discussed the ``pkg.fmri`` attribute, and talked about the
 different components of the version field, describing how the version field can
 be used to support different models of software development.
 
-This section explains how Oracle Solaris uses the version field, and is provided
+This section explains how OmniOS uses the version field, and is provided
 to give an insight into the reasons why a fine-grained versioning scheme can be
-useful.  Developers **do not** have to follow the same versioning scheme as
-Oracle Solaris.
+useful.  Developers who build packages for OmniOS **should** follow the same
+versioning scheme.
 
 Given a sample package::
 
-    pkg://solaris/system/core-os@0.5.11,5.11-0.175.0.0.0.2.1:20111019T070457Z
+    pkg://omnios/system/library@0.5.11,5.11-151056.0:20251027T104512Z
 
-This is how the version field ``0.5.11,5.11-0.175.0.0.0.2.1:20111019T070457Z``
+This is how the version field ``0.5.11,5.11-151056.0:20251027T104512Z``
 is broken down:
 
     0.5.11
-        The component version.  For packages that are parts of Oracle Solaris,
-        this is the OS major.minor version.  For packages developed outside,
-        this is the upstream version. For example, the Apache Web Server in the
-        package:
+        The component version.  For most packages built from illumos, this
+        is 0.5.11.  For other packages, this is the upstream version.  For
+        example, the package:
 
-        ``pkg:/web/server/apache-22@2.2.20,5.11-0.175.0.0.0.2.537:20111019T122323Z``
+        ``pkg://omnios/web/curl@8.16.0,5.11-151056.0:20251029T093211Z``
 
-        has the component version 2.2.20.
+        has the component version 8.16.0.
 
     5.11
-        This is the build version.  This is used to define the OS release that
-        this package was built for and should always be 5.11 for packages created
-        for Oracle Solaris 11.
+        This is the build version.  It is the release of the operating
+        system that the package was built on, as reported by ``uname -r``,
+        and is always 5.11.
 
-    0.175.0.0.0.2.1
-        This is the branch version. Oracle Solaris uses the following notation
-        for the branch version in this release:
+    151056.0
+        This is the branch version.  The first part is the OmniOS release
+        that the package was built for; here, r151056.  The second part is a
+        revision.  It is normally zero, and is increased when a package has
+        to be rebuilt without a change to the component version.
 
-            * 0.175: Trunk identifier
-            * 0: Which Oracle Solaris Update this package is part of
-            * 0: The SRU (support repository update) number
-            * 0: The platform number, unused at present, but reserved for future use
-            * 2: The build ID, used to indicate the build or respin
-            * 1: The nightly ID
-
-    20111019T070457Z
+    20251027T104512Z
         This is the timestamp, defined when the package was published.
 
+The version as the software's authors write it is also recorded in
+``pkg.human-version``.  Sometimes that version does not fit the form that IPS
+requires, because it contains letters for example.  Then a suitable numeric
+component version is derived from it.
+
+Each OmniOS release has its own package repositories, for example
+``https://pkg.omnios.org/r151056/core/``.  The release number is the most
+significant part of the branch version.  So a package in a later release is
+always newer than the same package in an earlier one, even if the component
+version is the same.  To upgrade a system to the next release, change the
+origin of its publisher to the new repository and run ``pkg update``.
+
+The core operating system packages have the publisher ``omnios``.  The OmniOS
+project publishes additional software under a separate publisher,
+``extra.omnios``.  Third parties use their own publisher names.  Publishers
+are sticky, so a package installed from one publisher is not replaced by a
+package of the same name from another.
+
+The Package Describing the Release
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The package ``release/name`` delivers ``/etc/release`` and
+``/etc/os-release``, and describes the release of OmniOS in a set of package
+attributes::
+
+    set name=ooce.release value=151056c
+    set name=ooce.release.base value=151056
+    set name=ooce.release.build value=2025.11.17
+    set name=ooce.release.rev value=3
+
+|pkg| uses these to name a new boot environment created by an update.  The
+default value of the ``auto-be-name`` image property is ``omnios-r%r``.  |pkg|
+replaces ``%r`` with the value of ``ooce.release`` from the new version of
+``release/name``.  The new boot environment is then named after the release
+that it contains.  See *Chapter 5*.
 
 Incorporations
 ~~~~~~~~~~~~~~
 
-Oracle Solaris is delivered by a set of packages, with each group of packages
-constrained by an incorporation.
-
-Each incorporation roughly represents the organization that developed each
-group of packages, though there are some cross-incorporation dependencies
-within the packages themselves.  The following is a list of the incorporation
-packages in Oracle Solaris:
-
-    * ``pkg:/consolidation/SunVTS/SunVTS-incorporation``
-    * ``pkg:/consolidation/X/X-incorporation``
-    * ``pkg:/consolidation/admin/admin-incorporation``
-    * ``pkg:/consolidation/cacao/cacao-incorporation``
-    * ``pkg:/consolidation/cde/cde-incorporation``
-    * ``pkg:/consolidation/cns/cns-incorporation``
-    * ``pkg:/consolidation/dbtg/dbtg-incorporation``
-    * ``pkg:/consolidation/desktop/desktop-incorporation``
-    * ``pkg:/consolidation/desktop/gnome-incorporation``
-    * ``pkg:/consolidation/gfx/gfx-incorporation``
-    * ``pkg:/consolidation/install/install-incorporation``
-    * ``pkg:/consolidation/ips/ips-incorporation``
-    * ``pkg:/consolidation/java/java-incorporation``
-    * ``pkg:/consolidation/jdmk/jdmk-incorporation``
-    * ``pkg:/consolidation/l10n/l10n-incorporation``
-    * ``pkg:/consolidation/ldoms/ldoms-incorporation``
-    * ``pkg:/consolidation/man/man-incorporation``
-    * ``pkg:/consolidation/nspg/nspg-incorporation``
-    * ``pkg:/consolidation/nvidia/nvidia-incorporation``
-    * ``pkg:/consolidation/osnet/osnet-incorporation``
-    * ``pkg:/consolidation/sfw/sfw-incorporation``
-    * ``pkg:/consolidation/sic_team/sic_team-incorporation``
-    * ``pkg:/consolidation/solaris_re/solaris_re-incorporation``
-    * ``pkg:/consolidation/sunpro/sunpro-incorporation``
-    * ``pkg:/consolidation/ub_javavm/ub_javavm-incorporation``
-    * ``pkg:/consolidation/userland/userland-incorporation``
-    * ``pkg:/consolidation/vpanels/vpanels-incorporation``
-    * ``pkg:/consolidation/xvm/xvm-incorporation``
-
-Each of these incorporations includes:
+The packages built from illumos must all be updated together.  The kernel,
+the system libraries and the commands tied to them are developed and tested
+as a unit.  An incorporation,
+``pkg:/consolidation/osnet/osnet-incorporation``, constrains them.  It is
+generated during the illumos build and contains:
 
     * general package metadata
-    * ``incorporate`` dependencies, sometimes with ``variant.arch`` variants
-      to denote dependencies that are specific to a given architecture
-    * a ``license`` action that ensures that when the incorporation is
-      installed, a license is displayed
+    * an ``incorporate`` dependency on almost all of the packages that the
+      build delivers, at the version which was built
 
-Each of the packages delivered on the system contains a ``require`` dependency
-on one of these incorporations.
+Each of those packages in turn contains a ``require``
+dependency on the incorporation::
 
-Oracle Solaris also includes a special incorporation called ``entire``.
+    depend fmri=consolidation/osnet/osnet-incorporation type=require
 
-The ``entire`` incorporation constrains all of the individual incorporations
-together to the same build, by including both ``require`` and ``incorporate``
-dependencies on each incorporation package, effectively defining a
-*software surface*, such that all packages of Oracle Solaris get upgraded as a
-single group, or not at all.
+This means that the incorporation is always installed, and these packages can
+only be updated together.
 
+Packages built by ``omnios-build`` are not usually incorporated.  Each release
+has its own repository, so a system can only see versions that were built and
+tested for its release.  A package can be updated on its own when a fix is
+published.  If one package needs to hold another at a particular version, it
+uses an ``incorporate`` dependency directly.  The dependency is tagged with a
+``facet.version-lock.*`` facet, as described in *Chapter 6*, so that an
+administrator can release the constraint.
 
-facet.version-lock.*
-~~~~~~~~~~~~~~~~~~~~
+The entire Package
+~~~~~~~~~~~~~~~~~~
 
-Some of the incorporations, listed above use ``facet.version-lock.*`` facets,
-which were discussed in *Chapter 6*.
+OmniOS includes a special package called ``entire``.  It defines the minimum
+set of software that makes up a working system.  It delivers no files, only a
+list of dependencies such as::
 
-For example, looking at the ``pkg:/consolidation/userland/userland-incorporation``
-package, we see::
-
-    .
-    .
-    depend type=incorporate \
-        fmri=pkg:/library/python-2/subversion@1.6.16-0.175.0.0.0.2.537 \
-        facet.version-lock.library/python-2/subversion=true
-    depend type=incorporate \
-        fmri=pkg:/library/security/libassuan@2.0.1-0.175.0.0.0.2.537 \
-        facet.version-lock.library/security/libassuan=true
-    depend type=incorporate \
-        fmri=pkg:/library/security/openssl/openssl-fips-140@1.2-0.175.0.0.0.2.537 \
-        facet.version-lock.library/security/openssl/openssl-fips-140=true
-    depend type=incorporate fmri=pkg:/mail/fetchmail@6.3.21-0.175.0.0.0.2.537 \
-        facet.version-lock.mail/fetchmail=true
-    depend type=incorporate \
-        fmri=pkg:/network/chat/ircii@0.2006.7.25-0.175.0.0.0.2.537 \
-        facet.version-lock.network/chat/ircii=true
-    depend type=incorporate \
-        fmri=pkg:/print/cups/filter/foomatic-db-engine@0.20080903-0.175.0.0.0.2.537 \
-        facet.version-lock.print/cups/filter/foomatic-db-engine=true
-    depend type=incorporate \
-        fmri=pkg:/print/filter/gutenprint@5.2.4-0.175.0.0.0.2.537 \
-        facet.version-lock.print/filter/gutenprint=true
-    depend type=incorporate fmri=pkg:/runtime/erlang@12.2.5-0.175.0.0.0.2.537 \
-        facet.version-lock.runtime/erlang=true
+    set name=pkg.fmri value=pkg://omnios/entire@11,5.11-151056.0
+    set name=pkg.depend.install-hold value=core-os
+    set name=variant.opensolaris.zone value=global value=nonglobal
+    set name=variant.opensolaris.imagetype value=full value=partial
+    depend fmri=pkg://omnios/SUNWcs type=require
+    depend fmri=pkg://omnios/compress/gzip type=optional
+    depend fmri=pkg://omnios/driver/crypto/tpm type=require \
+        variant.opensolaris.imagetype=full
+    depend fmri=pkg://omnios/driver/hyperv/pv type=optional \
+        variant.opensolaris.imagetype=full variant.opensolaris.zone=global
+    depend fmri=pkg://omnios/service/network/smtp/dma type=require \
+        facet.entire.service/network/smtp/dma=true
     .
     .
     etc.
 
-enabling the administrator to allow certain packages to float free from the
-constraints of the incorporation package.
+We can see several features from earlier chapters here:
 
-Notably, the ``entire`` package also contains version-lock facets, allowing
-specific incorporations to be removed.  However, this can result in a system
-which is not covered by support, and those packages should only be unlocked
-on advice from Oracle support personnel.
+    * ``require`` dependencies name the packages that a complete system must
+      have.  They cannot be removed while ``entire`` is installed.
 
-.. raw:: pdf
+    * ``optional`` dependencies name packages that are part of a default
+      installation, but which an administrator can remove.  The installer
+      installs these packages along with ``entire``.  The scripts that
+      install a new zone install the ones that are installed in the global
+      zone.  ``pkg list -R`` shows these packages with an ``S`` flag, and
+      ``pkg autoremove`` does not remove them.  See *Chapter 5*.
 
-    PageBreak
+    * The ``variant.opensolaris.zone`` variant leaves packages that are only
+      useful in the global zone, such as device drivers, out of non-global
+      zones.
+
+    * The ``variant.opensolaris.imagetype`` variant leaves packages out of
+      sparse zones if they only deliver into the directories shared with the
+      global zone.  See *Chapter 12*.
+
+    * A few dependencies have a facet, of the form
+      ``facet.entire.``\ *package-name*.  A site that replaces that package
+      with an alternative can turn the dependency off with
+      ``pkg change-facet``.
+
+    * The ``pkg.depend.install-hold`` attribute, described in *Chapter 6*,
+      stops the installation of an unrelated package from updating the core
+      of the operating system.
+
+The version of ``entire`` identifies the release.  Zones of the ``lipkg`` and
+``sparse`` brands are kept in step with the global zone by ``parent``
+dependencies on ``feature/package/dependency/self``.  These are in the
+packages that must match the kernel, such as ``system/library``.
 
 Group Packages
 ~~~~~~~~~~~~~~
 
-Oracle Solaris defines several *group packages* which contain a series
-of ``group`` dependencies (discussed in *Chapter 6*) enabling convenient
-installation of common sets of packages.
+OmniOS also has a few packages that exist to make it easy to install a set of
+related packages.  For example, ``pkg:/developer/build-essential`` depends on
+a compiler and the common build tools, and ``pkg:/developer/illumos-tools``
+depends on all that is needed to build illumos.  These packages contain
+``require`` dependencies and no content.
 
-The following is a list of the group packages in Oracle Solaris:
+Distributions with more software often build such packages
+from ``group`` dependencies (discussed in *Chapter 6*) instead, so that an
+administrator can remove individual members of the group.
 
-    * ``pkg:/group/feature/amp``
-    * ``pkg:/group/feature/developer-gnu``
-    * ``pkg:/group/feature/multi-user-desktop``
-    * ``pkg:/group/feature/storage-avs``
-    * ``pkg:/group/feature/storage-nas``
-    * ``pkg:/group/feature/storage-server``
-    * ``pkg:/group/feature/trusted-desktop``
-    * ``pkg:/group/system/solaris-auto-install``
-    * ``pkg:/group/system/solaris-desktop``
-    * ``pkg:/group/system/solaris-large-server``
-    * ``pkg:/group/system/solaris-small-server``
+How Packages Are Built
+~~~~~~~~~~~~~~~~~~~~~~
 
-One group package in particular is interesting, ``solaris-small-server``, as
-it is used in the default AI manifest
-(``/usr/share/auto_install/manifest/zone_default.xml``) used to install
-``solaris(5)`` zones.
+Both build systems follow the steps described in *Chapter 4*.  Both rely on
+|pkgmogrify| to keep the information written for each package small.
 
+For a package built by ``omnios-build``, the software is built and installed
+into a prototype directory, and then:
+
+    1. ``pkgsend generate`` produces a manifest from the prototype directory.
+
+    2. |pkgmogrify| adds the package metadata, generated from variables in the
+       build script.  It then applies any transforms specific to this
+       package, followed by a set common to all packages.  The common
+       transforms mostly use the ``default`` operation, so they do not change
+       what the package has set.  They:
+
+       * set default ownership and modes
+       * drop directories that the core system packages deliver
+       * tag kernel modules with ``reboot-needed`` and
+         ``variant.opensolaris.zone=global``
+       * add ``facet.doc.man`` and ``facet.devel`` facets
+       * add ``restart_fmri`` actuators to SMF manifests and to other files
+         used by self-assembly services
+       * stop the build if the package tries to deliver into a temporary
+         directory
+
+    3. ``pkgdepend generate`` and ``pkgdepend resolve`` add the dependencies.
+
+    4. A final pass of |pkgmogrify| adds any dependencies declared in the
+       build script, and |pkgfmt| formats the result.
+
+    5. |pkglint| checks the manifest against the repository.
+
+    6. ``pkgsend publish`` publishes the package to a local repository.
+
+    7. The manifest of the published package is compared with the previous
+       version, to catch unexpected changes in the content of the package.
+
+The illumos build does the equivalent with ``make``.  It starts from manifests
+maintained by hand alongside the source, not generated ones.  illumos is built
+twice: once normally, and once as a *debug* build with additional run-time
+checks.  When the results are brought into ``omnios-build``, |pkgmerge|
+combines the two sets of packages into one.  Content that differs between the
+builds is tagged with the variant ``variant.debug.illumos``::
+
+    $ pkgmerge -d $repo -s debug.illumos=false,$nondebug_repo/ \
+        -s debug.illumos=true,$debug_repo/
+
+Variants in the ``variant.debug.*`` namespace are ``false`` by default, so
+systems get the normal build.  An administrator who wants the debug build can
+switch to it, in a new boot environment, with::
+
+    # pkg change-variant debug.illumos=true
+
+Facets
+~~~~~~
+
+The following facets are used in OmniOS packages:
+
+    ``facet.doc.man``
+        Manual pages.
+
+    ``facet.devel``
+        Header files, static libraries, and ``pkg-config`` and ``cmake``
+        data.
+
+    ``facet.optional.*``
+        Content that is not installed by default, for example
+        ``facet.optional.doc.info`` for documentation in GNU Info form.
+
+    ``facet.version-lock.*``
+        Applied to ``incorporate`` dependencies, as described in *Chapter 6*.
+
+    ``facet.entire.*``
+        Applied to some of the dependencies in ``entire``, as described
+        above.
 
 Informational attributes
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -251,6 +331,9 @@ users.
     info.source-url
        A URL to the source code bundle, if appropriate, for the package.
 
+    pkg.detailed-url
+       A URL at which more information about the package can be found.
+
     info.repository-url
        A URL to the source code repository, if appropriate, for the
        package.
@@ -259,8 +342,8 @@ users.
        A changeset ID for the version of the source code contained in
        info.repository-url.
 
-Oracle Solaris Attributes
-~~~~~~~~~~~~~~~~~~~~~~~~~
+Other Attributes
+~~~~~~~~~~~~~~~~
 
     org.opensolaris.arc-caseid
         One or more case identifiers (e.g., PSARC/2008/190) associated with
@@ -272,19 +355,39 @@ Oracle Solaris Attributes
         package.   These attributes are automatically generated by |pkgdepend|
         for packages containing SMF service manifests.
 
-Oracle Solaris Tags
-~~~~~~~~~~~~~~~~~~~
+    org.opensolaris.consolidation
+        The name of the body of source from which the package was built.
+        This is set for the packages which are built from illumos, and
+        by default |pkglint| warns if it is absent.
 
-    variant.opensolaris.zone
+    ooce.release, ooce.release.base, ooce.release.build, ooce.release.rev
+        Set on the ``release/name`` package to describe the OmniOS release,
+        as described earlier in this chapter.
+
+    publisher
+        Used in OmniOS packages to hold a contact address for the people who
+        built the package.
+
+    pkg.linted.*
+        Records that a |pkglint| check has been deliberately suppressed.  See
+        *Chapter 4*.
+
+Variants
+~~~~~~~~
+
+    variant.arch, variant.debug.*
+        See *Chapter 7*
+
+    variant.opensolaris.zone, variant.opensolaris.imagetype
         See *Chapter 12*
 
-Organization Specific Attributes
+Organisation Specific Attributes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-    Organizations wanting to provide a package with additional metadata
+    Organisations wanting to provide a package with additional metadata
     or to amend an existing package's metadata (in a repository that
-    they have control over) must use an organization-specific prefix.
-    For example, a service organization might introduce
+    they have control over) must use an organisation-specific prefix.
+    For example, a service organisation might introduce
     ``service.example.com,support-level`` or
     ``com.example.service,support-level`` to describe a level of support
     for a package and its contents.

@@ -18,6 +18,7 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 Chapter 8
 ---------
@@ -34,8 +35,8 @@ a large number of packages, or publishing packages over a period of time, there
 can be aspects which involve a significant time commitment for doing repetitive
 tasks.
 
-For example, one rule that's used when publishing Oracle Solaris is that all
-kernel modules should be tagged as requiring a reboot.
+For example, one rule that's used when publishing the operating system is
+that all kernel modules should be tagged as requiring a reboot.
 
 One option would be to impose this constraint through human examination and
 intervention, but that would be costly and likely error prone.
@@ -55,8 +56,9 @@ files to be processed.
 Transform Rules
 ~~~~~~~~~~~~~~~
 
-When publishing Oracle Solaris, we made the assumption that all files delivering
-in a subdirectory named "``kernel``" should be treated as kernel modules.  This
+When publishing the operating system, the assumption is made that all files
+delivered in a subdirectory named "``kernel``" should be treated as kernel
+modules.  This
 is the rule used to do the tagging::
 
     <transform file path=.*kernel/.+ -> default reboot-needed true>
@@ -85,9 +87,14 @@ is the rule used to do the tagging::
 
 
 The selection or matching section of a transform rule can restrict by action
-type and by action attribute values.  The |pkgmogrify| man page goes into detail
-about how these matching rules work, but the typical uses are for selecting
-actions which deliver to certain areas of the file system.
+type and by action attribute values.  We can list any number of action types.
+An action is selected if it is one of those types and *all* of the attribute
+patterns match.  If we give no action types, all types are considered.  The
+attribute values are regular expressions, in the syntax used by Python.  They
+are anchored at the start of the value but not at the end.  So
+``path=usr/bin`` also matches ``usr/bin/ls`` and ``usr/bind``.  Use
+``path=usr/bin$`` to match only the directory.  The typical uses are for
+selecting actions which deliver to certain areas of the file system.
 
 .. raw:: pdf
 
@@ -100,17 +107,23 @@ For example, a rule that began like this
     <transform file dir link hardlink path=usr/bin.\* -> *[operation]*>
 
 could be used to ensure that ``usr/bin`` and everything delivered inside of it
-defaulted to the correct user or group.  There is a long list of operations
-which |pkgmogrify| can perform, detailed in the man page, which enable a package
-developer to programmatically add, remove, set, and edit actions' attributes as
-well as add and remove entire actions.
+defaulted to the correct user or group.  |pkgmogrify| has operations to add,
+remove, set, and edit the attributes of actions, and to add and remove entire
+actions.  They are listed in `Transform Operations`_ below.
 
 Include Rules
 ~~~~~~~~~~~~~
 
 Include rules enable transforms to be spread across multiple files and subsets
-reused by different manifests.  Suppose a developer needs to deliver two
-packages: A and B.  Both packages should have their ``source-url`` set to the
+reused by different manifests.  An include rule looks like this::
+
+    <include transforms/common.mog>
+
+|pkgmogrify| looks for the file in the current directory, and then in each of
+the directories given with the ``-I`` option.  With the ``-i`` option, it
+ignores include rules.
+
+Suppose a developer needs to deliver two packages: A and B.  Both packages should have their ``source-url`` set to the
 same url, but only package B should have its files in ``/etc`` set to be
 ``group=sys``.
 
@@ -162,6 +175,125 @@ software can be found.  The following transform accomplishes that::
 
 
 
+An action added by ``emit`` also goes through all of the transforms, so other
+rules can tag it.
+
+Transform Operations
+~~~~~~~~~~~~~~~~~~~~
+
+The operations that can appear in the execution section of a transform are:
+
+    ``add`` *attribute* *value*
+        Add a value to the attribute, keeping any values that it already
+        has.
+
+    ``default`` *attribute* *value*
+        Set the value of the attribute if the action does not already have
+        it.
+
+    ``set`` *attribute* *value*
+        Set the value of the attribute, replacing any values that it already
+        has.
+
+    ``delete`` *attribute* *regexp*
+        Remove the values of the attribute that match the regular
+        expression.
+
+    ``edit`` *attribute* *regexp* [*replacement*]
+        Replace the part of each value of the attribute that matches the
+        regular expression with the replacement, which can refer to groups in
+        the expression as ``\1``, ``\2`` and so on.  If no replacement is
+        given, the matching part is removed.  The arguments of an operation
+        are split into words using the quoting rules of the shell, so a
+        backslash must be quoted or doubled: write ``'\1'`` or ``\\1``.
+
+    ``drop``
+        Discard the action.
+
+    ``emit`` *text*
+        Add a line to the output.  This is usually a new action, but it can
+        also be a comment.
+
+    ``print`` *message*
+        Print a message.  The message goes to the standard output, or to the
+        file given with the ``-P`` option, and not into the manifest.  This is
+        useful for extracting information from a manifest and for issuing
+        warnings.
+
+    ``exit`` [*status* [*message*]]
+        Stop processing, print the message to the standard error output and
+        exit with the given status.  No manifest is written.  Use this to
+        enforce rules: the transforms can reject a manifest that breaks them.
+
+Unlike the patterns in the matching section, the regular expressions used by
+``delete`` and ``edit`` are not anchored.  They can match any part of the
+value.
+
+Using Values From the Action or Package
+```````````````````````````````````````
+
+The arguments of an operation can refer to the action being transformed, and
+to its package:
+
+    ``%(name)``
+        The value of the attribute *name* of the action.  It is an error if
+        the action has no such attribute, unless a default is provided with
+        ``%(name;notfound=value)``.  If the attribute has several values they
+        are joined with spaces, or with the separator given by
+        ``%(name;sep=,)``; ``prefix=`` and ``suffix=`` add text before and
+        after each value.
+
+        The following names are also available: ``action.name`` is the type
+        of the action, ``action.key`` is the value of its key attribute,
+        ``action.hash`` is its payload, and ``pkg.manifest.filename`` and
+        ``pkg.manifest.lineno`` say where the action came from.
+
+    ``%{name}``
+        The value of the package attribute *name*, as defined by a ``set``
+        action earlier in the manifest; for example ``%{pkg.fmri}``.
+        ``%{pkg.fmri.name}`` is the name of the package alone, without the
+        publisher or version.
+
+    ``%<1>``, ``%<2>``, ...
+        The text that was matched by the first, second, and subsequent
+        groups (up to the ninth) in the regular expressions of the matching
+        section.
+
+For example, the following transforms tag each file in a locale directory
+with the appropriate facet, add a link such as ``usr/lib/libfoo.so`` for
+every shared library with a name like ``usr/lib/libfoo.so.1``, and print the
+mode of every file, or ``MISSING`` if it has none::
+
+    <transform file path=.*/locale/([^/]+)/.+ -> \
+        default facet.locale.%<1> true>
+
+    <transform file path=(.*/lib/)(lib[^/]+\.so)\.(\d+)$ -> \
+        emit link path=%<1>%<2> target=%<2>.%<3>>
+
+    <transform file -> print %(path) mode: %(mode;notfound=MISSING)>
+
+Macros of the form ``$(NAME)`` are replaced with values given on the command
+line with ``-D NAME=value``.  This works in manifests and in transform files.
+An undefined macro is left as it is.
+
+Other Options
+`````````````
+
+|pkgmogrify| reads the files which are named on its command line in order and
+concatenates their output; a file name of ``-`` stands for the standard
+input, which is also read if no files are named.  |pkgmogrify| collects all
+of the transforms before it applies any of them.  So a file of transforms can
+come before or after the manifest it applies to.
+
+The result goes to the standard output, or to the file named with the ``-O``
+option.  The ``-v`` option adds comments to the output showing which
+transforms changed each action.  This helps when a rule does not behave as
+expected.
+
+``pkgrecv`` can apply transforms to packages as it copies them between
+repositories.  See *Chapter 14*.
+
+
 .. raw:: pdf
 
     PageBreak
@@ -169,8 +301,9 @@ software can be found.  The following transform accomplishes that::
 Packaged Transforms
 ~~~~~~~~~~~~~~~~~~~
 
-As a convenience to developers, a set of the transforms that were used when
-packaging Oracle Solaris itself are available in ``/usr/share/pkg/transforms``.
+As a convenience to developers, a set of useful transforms is available in
+``/usr/share/pkg/transforms``.  Use them with an include rule and
+``-I /usr/share/pkg/transforms``, or as examples to work from.
 At the time of writing, these are:
 
     **developer**
