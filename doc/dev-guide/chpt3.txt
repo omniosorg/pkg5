@@ -18,6 +18,7 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 Chapter 3
 ---------
@@ -34,33 +35,57 @@ IPS is designed to install packages in an image.  An image is a directory
 tree, and can be mounted in a variety of locations as needed.  Images
 are of three types:
 
-  Full 
-         in a full image,  all dependencies are resolved within the 
+  Full
+         in a full image, all dependencies are resolved within the
          image itself and IPS maintains the dependencies in a consistent
          manner;
 
-  Zone 
-         in a zone image, IPS maintains the zone consistent with its
-         global zone as defined by dependencies in the packages;
+  Partial
+         a partial image is linked to a full image (its parent), and does
+         not provide a complete system on its own.  Zones that share parts
+         of their file system with the global zone, such as ``sparse(7)``
+         zones, are partial images;
 
   User
-         not yet fully functional for Oracle Solaris.
+         a user image contains only relocatable packages.  It keeps its
+         metadata in a ``.org.opensolaris,pkg`` directory, not in
+         ``/var/pkg``.
+
+The ``variant.opensolaris.imagetype`` variant records if an image is full or
+partial.  A separate variant, ``variant.opensolaris.zone``, records if it is
+a global zone or a non-global zone.  Variants are discussed in *Chapter 7*.
+
+Images can also be *linked*.  A linked image has a parent image, and IPS
+keeps some packages in the child in sync with the parent, as defined by
+dependencies in the packages.  Some zone brands create linked images.  See
+*Chapter 12*.
 
 In general, images are created or cloned by other software (installers,
-|beadm|, |zonecfg|, etc) rather than directly by the user.  
+|beadm|, |zoneadm|, etc) rather than directly by the user.
 
 Package
 ~~~~~~~
 
 IPS deals with all software installed on a system in the granularity of
 packages.  Every package is represented by a *fault management resource
-identifier* (FMRI), consisting of a publisher, a name, and a version, with
-the scheme ‘``pkg``’.  For example::
+identifier* (FMRI) with the scheme ‘``pkg``’.  A complete FMRI consists of the
+scheme, a publisher, the package name, and a version, as in this example::
 
-    pkg://solaris/system/library@0.5.11,5.11-0.175.0.0.0.2.1:20111019T082311Z
+    pkg://omnios/system/library@0.5.11,5.11-151056.0:20251027T104512Z
+    \_/   \____/ \____________/ \____/ \__/ \______/ \______________/
+     |      |          |          |     |      |            |
+     |      |          |          |     |      |            timestamp
+     |      |          |          |     |      branch version
+     |      |          |          |     build version
+     |      |          |          component version
+     |      |          package name
+     |      publisher
+     scheme
 
-Here, ‘``solaris``’ is the publisher, ‘``system/library``’ is the package
-name, and ‘``0.5.11,5.11-0.175.0.0.0.2.1:20111019T082311Z``’ is the version.
+The publisher is optional.  An FMRI that includes it is said to be *fully
+qualified*, and the publisher must then follow ‘``pkg://``’.  Without a
+publisher, the package name follows ‘``pkg:/``’.  The parts of the version are
+described in `Version`_ below.
 
 Package names are hierarchical with an arbitrary number of components
 separated by forward slash (‘``/``’) characters.  Package names form a
@@ -68,7 +93,7 @@ single namespace across publishers; packages with the same name and
 version but different publishers are assumed to be interchangeable in terms
 of external dependencies and interfaces.  Package name components are case
 sensitive and  must start with a letter or number, but can include
-underscores (‘``_``’), dashes (‘``-``’), periods (‘``.``’), and plus signs
+underscores (‘``_``’), dashes (‘``-``’), full stops (‘``.``’), and plus signs
 (‘``+``’) in later positions.
 
 FMRIs can appear and can be referred to in abbreviated form.  The scheme
@@ -79,14 +104,13 @@ there is only a single leading slash, no publisher name is present, and the
 package name is considered complete, or ‘rooted’.
 
 Further abbreviation is possible by eliding leading components of package
-names.  For instance, ``/driver/network/ethernet/e1000g`` can be reduced to
-``network/ethernet/e1000g``, ``ethernet/e1000g``, or even simply
-``e1000g``.  Note that such abbreviation mighy cause the packaging client to
-complain about ambiguous package names, in which case disambiguation can
-always be achieved by specifying the full, rooted name.  Typically package
-names are chosen to reduce possible ambiguities, even when referred to
-solely by their last component.  Some trailing components are common,
-however; in such cases, the last two components should be unambiguous.
+names.  For instance, ``/driver/network/e1000g`` can be reduced to
+``network/e1000g``, or even simply ``e1000g``.  Note that such abbreviation
+might cause the packaging client to complain about ambiguous package names, in
+which case disambiguation can always be achieved by specifying the full, rooted
+name.  Typically package names are chosen to reduce possible ambiguities, even
+when referred to solely by their last component.  Some trailing components are
+common, however; in such cases, the last two components should be unambiguous.
 Scripts should generally refer to packages by their full, rooted names.
 
 It is not possible to construct an abbreviated FMRI that contains a
@@ -98,44 +122,58 @@ installed.  As explained below, versions themselves need not be complete.
 
 FMRIs can also be referred to with patterns, where an asterisk (‘``*``’)
 can match any portion of a package name.  Thus ``/driver/*/e1000g`` will
-expand to ``/driver/network/ethernet/e1000g``, as will ``/dri*00g``.
+expand to ``/driver/network/e1000g``, as will ``/dri*00g``.
 
 
 Version
 ```````
 
-A package version consists of four sequences of integer numbers,
-separated by punctuation.  The elements in the first three sequences
-are separated by dots, and the sequences are arbitrarily long.
-Leading zeros in version components (e.g. ‘``01.1``’ or ‘``1.01``’) are
-forbidden, to allow for unambiguous sorting by package version.
+The version follows the package name, separated from it by an at sign
+(‘``@``’).  It has up to four parts.  Only the first is required.  Each of the
+others starts with its own separator, so any combination of them can be
+present.
 
-An example version is::
+  component version
+       For components that are tightly bound to the operating system, this
+       is usually the value of ``uname -r`` for that version of the operating
+       system, as in the ``0.5.11`` above.  For a component with its own
+       development life cycle, it is the dotted release number, such as
+       ‘``2.4.10``’.
 
-    0.5.11,5.11-0.175.0.0.0.2.1:20111019T082311Z
+  build version
+       This starts with a comma (‘``,``’).  It is the version of the
+       operating system that the contents of the package were built against.
+       This gives a lower bound on the versions of the operating system that
+       the contents can be expected to run on.  If it is left out, ``5.11``
+       is assumed.
 
-The first part is the component version.  For components that are
-are developed as part of Oracle Solaris, this will represent the point
-in the release when this package last changed.  For a component with its
-own development life cycle, this sequence is the dotted release
-number, such as ‘``2.4.10``’.
+  branch version
+       This starts with a hyphen (‘``-``’).  It is a vendor-specific part of
+       the version.  It can be increased when the packaging metadata
+       changes but the component does not.  It can contain a build number
+       or other information.
 
-The second part, which if present must follow a comma, is the build
-version.  Oracle Solaris uses this to denote the release of the OS for
-which the package was compiled.
+  timestamp
+       This starts with a colon (‘``:``’), and has the form
+       ``YYYYMMDDTHHMMSSZ``.  It records when the package was published, in
+       UTC, and is set automatically at publication.
 
-The third part, which if present must follow a dash, is the branch version,
-providing vendor-specific information.  This can be incremented when the
-packaging metadata is changed, independently of the component; can contain
-a build number; or provide some other information.
+The component, build and branch versions are each made up of one or more
+non-negative integers separated by dots.  There is no limit on the number of
+integers.  Each integer is written in plain decimal with no leading zeros, so
+‘``01.1``’ and ‘``1.01``’ are not allowed.  Both should be written as
+‘``1.1``’.
 
-The fourth part, which if present must follow a colon, is a timestamp.
-It represents when the package was published in the GMT timezone, and is
-automatically updated when the package is published.
+When versions are compared, a part is only considered if the parts to its
+left are equal.  For example, ``4.3-1`` is greater than ``4.2-7``, because
+4.3 is greater than 4.2.  And ``4.3-3`` is greater than ``4.3-1``, because the
+component versions are equal and 3 is greater than 1.  The timestamp is the
+least significant part.  The build version is the exception: it is not used
+when comparing versions.
 
-The package versions are ordered using left-to-right precedence; thus
-the timestamp is the least significant part of the version space; the
-number immediately after the ‘``@``’ is the most significant.
+Many parts of the system shorten FMRIs when they display them, to show only
+what is needed.  The scheme, publisher, build version and timestamp are often
+left out.
 
 If required, ``pkg.human-version`` can be used to hold a human-readable
 version string, however the versioning scheme described above must
@@ -144,15 +182,15 @@ display purposes, and is documented later in this chapter.
 
 By allowing arbitrary version lengths, IPS can accommodate a variety
 of different models for supporting software. Within the confines
-of a given component version, a package author can use the build or branch
-versions and assign one portion of the versioning scheme to security
+of a given component version, a package author can use the branch
+version and assign one portion of the versioning scheme to security
 updates, another for paid vs. unpaid support updates, another for minor bug
 fixes, etc.
 
 A version can also be the token ‘``latest``’, which is substituted for the
 latest version known.
 
-We discuss how Oracle Solaris implements versioning in *Chapter 13*.
+We discuss how OmniOS implements versioning in *Chapter 13*.
 
 Publisher
 ~~~~~~~~~
@@ -164,7 +202,7 @@ encouraged, since it provides a natural namespace partitioning.
 
 Package clients combine all specified sources of packages for a given
 publisher when computing packaging solutions.  Publisher names can
-include upper and lower case letters, numbers, dashes and periods; the same
+include upper and lower case letters, numbers, dashes and full stops; the same
 characters as a valid hostname.
 
 .. raw:: pdf
@@ -196,12 +234,15 @@ such as a file, the action looks like this::
 
     file 11dfc625cf4b266aaa9a77a73c23f5525220a0ef path=etc/release owner=root \
         group=sys mode=0444 chash=099953b6a315dc44f33bca742619c636cdac3ed6 \
+        pkg.content-hash=file:sha512t_256:5a4e...c2 \
+        pkg.content-hash=gzip:sha512t_256:91b0...7d \
         pkg.csize=139 pkg.size=189 variant.arch=i386
 
 Here the second attribute (without a ``name=`` prefix), called the
 payload, is the SHA-1 hash of the file.  This attribute can alternatively
 appear as a regular attribute with the name ``hash``; if both forms are
-present they must have the same value.
+present they must have the same value.  The other hash attributes shown are
+described in `Content Hashes`_ below.
 
 Action metadata is freely extensible; additional attributes can be
 added to actions as desired.  Attribute names cannot include spaces,
@@ -217,6 +258,9 @@ overlap.
 Multiple attributes with the same name can be present and are
 treated as unordered lists.
 
+A long action can be continued across several lines by ending each line but
+the last with a backslash.  Lines should be broken between attributes.
+
 Note that manifests are largely created using programs; it is not
 expected that that developers produce complete manifests by hand, but
 rather create skeletons with the minimal non-redundant information, and
@@ -225,6 +269,10 @@ have the rest filled in with tools such as |pkgmogrify| and |pkgdepend|.
 Most actions have key attributes; this attribute is what makes this
 action unique from all others in the image.  For file system
 objects, this is the path for that object.
+
+Actions must not deliver content beneath ``/system/volatile``, ``/tmp``,
+``/var/share`` or ``/var/tmp``, or into the image metadata directory,
+``/var/pkg``.  |pkg| will not install a package that does.
 
 
 Types of Actions
@@ -252,13 +300,17 @@ File Actions
 
      mode
               The access permissions (in  numeric  form)  of  the
-              file. These are simple permissions only, not ACLs.
+              file, for example ``0644`` or ``04755``. These are simple
+              permissions only, not ACLs.
 
      owner
               The name of the user that owns the file.
 
      group
               The name of the group that owns the file.
+
+     All four of these attributes must be present by the time that the
+     package is published.
 
      The payload is a positional attribute  in  that  it  is  not
      named. It is the first word after the action name. In a published
@@ -279,7 +331,17 @@ File Actions
                  are determined to have changed  since  the  file
                  was  installed  or  last  upgraded.  On  initial
                  installs, if an existing file is found, the file
-                 is salvaged (stored in ``/var/pkg/lost+found``).
+                 is salvaged (stored in ``/var/pkg/lost+found``)
+                 unless the value of ``preserve`` is ``abandon`` or
+                 ``install-only``.
+
+                 * If the value of ``preserve`` is ``true`` (or a value not
+                   listed  below,  such  as  ``strawberry``),  then the
+                   existing file is left alone, and the new file is
+                   not installed.  The mode and owner of the
+                   file are still updated.  Other values with specific
+                   meanings might be added in future, so ``true`` should
+                   be used if this functionality is required.
 
                  * If the value of ``preserve`` is ``renameold``, then  the
                    existing  file  is  renamed  with  the extension
@@ -291,16 +353,48 @@ File Actions
 
                  * If the value of ``preserve`` is ``legacy``,  then  this
                    file   is  not  installed  for  initial  package
-                   installs. On  upgrades,  any  existing  file  is
+                   installs. On  upgrades from a version of the package in
+                   which the file did not have ``preserve=legacy``,
+                   any  existing  file  is
                    renamed with the extension ``.legacy``, and then the
                    new file is put in its place.
 
-                 * If the value of ``preserve`` is ``true`` (or a value not
-                   listed  above,  such  as  ``strawberry``),  then the
-                   existing file is left alone, and the new file is
-                   not installed.  Other values with specific meanings might
-                   be added in future, so using ``true`` should be used if
-                   this functionality is required.
+                 * If the value of ``preserve`` is ``install-only``, then
+                   the file is only delivered if it does not exist when the
+                   package is first installed.  An existing file is kept,
+                   not salvaged.  The file is not updated later, and is not
+                   removed when the package is uninstalled.
+
+                 * If the value of ``preserve`` is ``abandon``, then the file
+                   is not installed, on initial install or on upgrade.  An
+                   existing file is not modified or removed.  ``pkg verify``
+                   does not check the file and ``pkg revert`` does not
+                   restore it.  Use this to stop delivering a file but keep
+                   any copy that is on the system.
+
+                 With ``renameold`` and ``renamenew``, if the file on disk
+                 has not been modified, it is replaced and no renamed copy
+                 is created.
+
+                 If a package is *downgraded*, the content delivered by the
+                 package differs between the two versions, and the file on
+                 disk has been modified, then by default the file on disk is
+                 left alone.  This can be changed with the
+                 ``preserve-version`` attribute.
+
+                 The ``preserve`` attribute should not be used on ELF files.
+
+     preserve-version
+                 Use this with ``preserve`` to control what happens when a
+                 package is downgraded.  The value is a dotted version such
+                 as ``2.0``.  A file with no ``preserve-version`` has the
+                 value ``0``.  If the installed action has a greater
+                 ``preserve-version`` than the action being installed, a
+                 modified file is renamed with the extension ``.update`` and
+                 the packaged file is installed.  Otherwise the modified
+                 file is kept.  This lets a package say if an older version
+                 of the software can read a configuration file written by a
+                 newer one.
 
      overlay
                  This specifies whether the action  allows  other
@@ -329,8 +423,16 @@ File Actions
                    preserved if the action being overlaid is  still
                    installed,  regardless  of  whether the ``preserve``
                    attribute was specified.  Only  one  action  can
-                   overlay  another, and the ``mode``, ``owner``, and ``group``
-                   attributes must match.
+                   overlay  another.
+
+     overlay-attributes
+                 This controls what happens when an overlaying file and the
+                 file that it overlays have different ``owner``, ``group``,
+                 ``mode`` or ``sysattr`` attributes.  By default this is
+                 allowed, and ``pkg verify`` prints an informational
+                 message.  If either action has ``overlay-attributes=deny``,
+                 the attributes must match, or |pkg| will not install the
+                 two packages together.
 
      original_name
               This attribute is used to  handle  editable
@@ -354,17 +456,49 @@ File Actions
      revert-tag
               This attribute  is  used  to  tag  editable
               files  that  should  be  reverted as a set.
-              Multiple ``revert-tag`` values  can  be  specified
+              Multiple ``revert-tag`` values  can  be  specified.
               The  file  reverts  to its manifest-defined
               state when ``pkg revert``  is  invoked
               with  any  of  those  tags  specified.  See
-              |pkg|.
+              |pkg|.  Files with ``preserve=abandon`` are never reverted.
+
+     release-note
+              This attribute marks the file as release notes to show to
+              the administrator.  See *Chapter 9*.
+
+     dehydrate
+              ``pkg dehydrate`` makes an image smaller by removing the
+              files and hard links that can be downloaded again.  It keeps
+              editable files (those with a ``preserve`` or ``overlay``
+              attribute).  Set ``dehydrate=false`` on any other file that
+              it should keep.
+
+     sysattr
+              This sets system attributes on the file.  The value is a
+              comma-separated list of verbose attribute names, or a string
+              of compact attribute options, as used by ``chmod(1)``.  For
+              example, ``sysattr=hidden,immutable`` or ``sysattr=Hi``.  The
+              attributes are added to any that the file system sets by
+              default.  ``pkg verify`` only checks that the listed
+              attributes are still set.  If the file system does not
+              support system attributes, |pkg| prints a warning and
+              carries on.
+
+     timestamp
+              This sets the access and modification times of the file.  The
+              value is in UTC, in the form ``YYYYMMDDTHHMMSSZ``, for example
+              ``20130311T221521Z``.  Use it when the timestamp of a file is
+              recorded somewhere else.  The most common case is a Python
+              ``.py`` file delivered with its compiled ``.pyc`` file, which
+              contains the timestamp of the source.  ``pkg verify`` checks
+              the timestamp unless the file also has a ``preserve``
+              attribute.
 
      Specific types of file can have additional attributes.  For ELF files,
-     the following attributes are recognized:
+     the following attributes are recognised:
 
      elfarch
-              The architecture of the ELF file.  This will is the output of
+              The architecture of the ELF file.  This is the output of
               ``uname -p`` on the architecture for which the file is built.
 
      elfbits
@@ -376,12 +510,68 @@ File Actions
               that are mapped into memory when the binary is loaded.
 
               These are the only sections necessary to consider when
-              determining whether the executable behavior of two binaries
+              determining whether the executable behaviour of two binaries
               will differ.
+
+     The ``hash``, ``chash``, ``pkg.size``, ``pkg.csize``,
+     ``pkg.content-hash`` and ``elf*`` attributes are generated when the
+     package is published.  Do not write them by hand.
 
      An example ``file`` action is::
 
          file path=usr/bin/pkg owner=root group=bin mode=0755
+
+
+Content Hashes
+,,,,,,,,,,,,,,
+
+     When IPS was first written, it identified all content by SHA-1 hash.
+     The positional payload hash, the ``chash`` attribute (the hash of the
+     compressed payload as stored in the repository) and the ``elfhash``
+     attribute are all SHA-1 hashes.  They are still generated.  A file is
+     still stored in a repository, and retrieved, under its payload hash.
+
+     To allow content to be verified with a stronger algorithm, publication
+     also adds one or more ``pkg.content-hash`` attributes to each ``file``
+     and ``license`` action.  Each value has three parts, separated by
+     colons:
+
+     .. parsed-literal::
+
+         pkg.content-hash=\ *extraction-method*:*hash-algorithm*:*digest*
+
+     The extraction method describes what was hashed:
+
+     file
+              The uncompressed content of the file.
+
+     gzip
+              The compressed payload, as stored in the repository.  This
+              serves the same purpose as ``chash``.
+
+     gelf
+              The ‘interesting’ sections of an ELF file.  This
+              serves the same purpose as ``elfhash``.
+
+     gelf.unsigned
+              As ``gelf``, but excluding any sections that hold an ELF
+              signature, so that the hash is the same for a signed and an
+              unsigned copy of the same object.
+
+     The hash algorithm is the strongest one that the publishing system
+     supports.  This is normally ``sha512t_256`` (SHA-512/256).
+
+     If more than one hash is present, |pkg| uses the strongest one that it
+     understands.  It checks content with it after downloading, and when
+     running ``pkg verify``.
+
+     Sometimes a rebuild changes an ELF file without changing what it does;
+     only a comment section differs, for example.  |pkg| can use the ELF
+     content hash to avoid replacing such a file.  The
+     ``content-update-policy`` image property controls this.  With the default
+     value of ``always``, a file is updated if any hash differs.  With
+     ``when-required``, an ELF file is only updated if its ELF content hash
+     has changed.
 
 
 Directory Actions
@@ -406,7 +596,19 @@ Directory Actions
                      This names a directory of salvaged items.  A
                      directory with such an attribute inherits on
                      creation the salvaged directory contents  if
-                     they exist.
+                     they exist.  More than one ``salvage-from`` value
+                     can be given.
+
+     To clean up unpackaged content that builds up in a directory, use the
+     following attribute:
+
+     revert-tag
+                     On a ``dir`` action, the value has the form
+                     *tag-name*\=\ *pattern*.  ``pkg revert --tagged``
+                     *tag-name* removes the unpackaged files and directories
+                     beneath this directory that match the shell glob
+                     *pattern*.  Multiple ``revert-tag`` values can be
+                     specified.
 
      During installation, |pkg| will check that all instances of a given
      directory action on the system have the same owner, group and mode
@@ -416,6 +618,12 @@ Directory Actions
      An example of a ``dir`` action is::
 
          dir  path=usr/share/lib owner=root group=sys mode=0755
+
+     An example of a ``dir`` action whose unpackaged contents are removed
+     by ``pkg revert --tagged cache-clean`` is::
+
+         dir  path=var/cache/myapp owner=root group=bin mode=0755 \
+             revert-tag=cache-clean=*
 
 Link Actions
 ````````````
@@ -431,6 +639,14 @@ Link Actions
          The target of the symbolic link. The file system object
          to which the link resolves.
 
+     preserve
+         If the value is ``true``, the administrator can remove the link or
+         point it at a different target.  |pkg| does not put it back when
+         the package is updated, and ``pkg verify`` does not report it.
+         Use this for a link that is a default the administrator is
+         expected to change, such as ``/etc/localtime``.  Other values have
+         no effect.
+
      The ``link`` action also takes attributes that allow for multiple
      versions or implementations of a given piece of software to be
      installed on the system at the same time.  Such links are *mediated*,
@@ -440,13 +656,16 @@ Link Actions
 
      An example of a ``link`` action is::
 
-         link path=usr/lib/libpython2.6.so target=libpython2.6.so.1.0
+         link path=usr/lib/libpython3.15.so target=libpython3.15.so.1.0
 
 Hardlink Actions
 ````````````````
 
      The ``hardlink`` action represents a hard link.  It has the same
-     attributes as the link action, and ``path`` is also its key attribute.
+     ``path`` and ``target`` attributes as the link action, and ``path`` is
+     also its key attribute.  The target can be given relative to the
+     directory containing the link, or as an absolute path within the image.
+     Hard links can also be mediated.
 
      An example of a ``hardlink`` action is::
 
@@ -458,7 +677,7 @@ Set Actions
      The ``set`` action represents a package-level attribute, or metadata,
      such as the package description.
 
-     The following attributes are recognized:
+     The following attributes are recognised:
 
      name
               The name of the attribute.
@@ -480,8 +699,10 @@ Set Actions
                            a scheme (such as ``org.opensolaris.category.2008``
                            or ``org.acm.class.1998``) and the actual
                            classification, such as ``Applications/Games``,
-                           separated by a colon (‘``:``’).  The scheme is
-                           used by the |packagemanager| GUI.  A set of
+                           separated by a colon (‘``:``’).  The
+                           classification is shown as the *Category* in the output of
+                           ``pkg info`` and can be searched for with
+                           ``pkg search``.  A set of
                            ``info.classification`` values is included in
                            *Appendix A*.
 
@@ -516,6 +737,13 @@ Set Actions
                            ``set`` actions.  Package renaming is covered in
                            *Chapter 10*.
 
+     pkg.legacy
+                           When ``true``, the package is marked as legacy.
+                           It still works, but is expected to be removed in
+                           the future.  ``pkg list`` and ``pkg info`` show
+                           this, to warn administrators before the package
+                           becomes obsolete.  See *Chapter 10*.
+
      pkg.human-version
                            The version scheme used by IPS is strict, and
                            does not allow for letters or words in the
@@ -526,8 +754,29 @@ Set Actions
                            version comparison and cannot be used in place of
                            the ``pkg.fmri`` version.
 
+     pkg.depend.explicit-install
+                           When ``true``, the package is only installed
+                           when it is named on the |pkg| command line.  It
+                           is not installed to satisfy a dependency, or by
+                           ``pkg update``.  See *Chapter 6*.
+
+     pkg.depend.supersedes
+                           Withdraws newer versions of the package, up to
+                           and including the version given as the value, in
+                           favour of this one.  See *Chapter 10*.
+
+     pkg.depend.install-hold
+                           Names an *install hold*, which stops
+                           ``pkg install`` from updating this package as a
+                           side effect.  See *Chapter 6*.
+
+     pkg.additional-update-on-uninstall, pkg.additional-uninstall-on-uninstall
+                           These are *package actuators*.  They update or
+                           remove other packages when this package is
+                           uninstalled.  See *Chapter 10*.
+
      Some additional informational attributes, as well as some used by
-     Oracle Solaris are described in *Chapter 13*.
+     OmniOS are described in *Chapter 13*.
 
      An example of a ``set`` action is::
 
@@ -543,7 +792,7 @@ Driver Actions
      The driver action represents a  device  driver.  The  driver
      action  does not reference a payload. The driver files themselves
      must be installed as ``file`` actions.  The  following
-     attributes are recognized (see ``add_drv(8)`` for more information):
+     attributes are recognised (see ``add_drv(8)`` for more information):
 
      name
                     The name of the driver. This is usually,  but
@@ -606,7 +855,7 @@ Depend Actions
      in the second for the functionality in the first to work, or even to
      install.  Dependencies are covered in more detail in *Chapter 6*.
 
-     The following attributes are recognized:
+     The following attributes are recognised:
 
      fmri
            The FMRI representing the target of the dependency.  This is the
@@ -614,7 +863,8 @@ Depend Actions
            include the publisher.  The  package  name  is assumed to be
            complete (that is, rooted), even if it does not begin with a forward
            slash (‘``/``’).
-           Dependencies of type ``require-any`` can have multiple ``fmri``
+           Dependencies of type ``require-any`` and ``group-any`` can have
+           multiple ``fmri``
            attributes.  A version is optional on the ``fmri`` value, though
            for some types of dependencies, an FMRI with no version has no
            meaning.
@@ -667,12 +917,15 @@ Depend Actions
              silently satisfy the ``group`` dependency.  See the ``avoid``
              subcommand in the |pkg| man page.
 
+           * If the value is ``group-any``, then at least one of the multiple
+             target packages specified by multiple ``fmri`` attributes is
+             required, unless all of them are on the image avoid list.
+
            * If the value is ``parent``, then the dependency is ignored if
              the image is not a child image, such as a zone.  If the image
              is a child image then the target is required to be present
-             in the parent image.  The version matching for a ``parent``
-             dependency is the same as that used for ``incorporate``
-             dependencies.
+             in the parent image.  See *Chapter 6* for the way in which
+             versions are matched for a ``parent`` dependency.
 
      predicate
            The FMRI representing the predicate for ``conditional``
@@ -689,9 +942,9 @@ Depend Actions
 License Actions
 ```````````````
 
-    The ``license`` action represents a license or other informational
+    The ``license`` action represents a licence or other informational
     file associated with the package contents.  A package can deliver
-    licenses, disclaimers, or other guidance to the package installer
+    licences, disclaimers, or other guidance to the package installer
     through the use of the license action.
 
     The payload of the license action is delivered into the image
@@ -703,12 +956,12 @@ License Actions
     acceptance is at the discretion of clients.
 
 
-    The following attributes are recognized:
+    The following attributes are recognised:
 
     license
                     This attribute provides a meaningful description
-                    for the license to assist users in determining
-                    the contents without reading the license text
+                    for the licence to assist users in determining
+                    the contents without reading the licence text
                     itself.  Some example values include:
 
                     * ABC Co. Copyright Notice
@@ -720,23 +973,29 @@ License Actions
                     * Mozilla Public License 1.1 (MPL)
                     * Simplified BSD License
 
+                    Short identifiers such as ``GPLv3`` or
+                    ``BSD-2-Clause-Patent`` are equally acceptable.
                     Wherever possible, including the version of the
-                    license in the description is recommended as shown
-                    above. The license value must be unique within a package.
+                    licence in the description is recommended as shown
+                    above. The licence value must be unique within a package,
+                    and should be no longer than 64 characters.
+
     must-accept
-                    When ``true``, this license must be accepted by a
+                    When ``true``, this licence must be accepted by a
                     user before the related package can be installed
                     or updated.  Omission of this attribute is
                     equivalent to ``false``.  The method of
                     acceptance (interactive or configuration-based,
                     for example) is at the discretion of clients.
+                    When a package is updated, acceptance is not required
+                    again if the text of the licence has not changed.
 
     must-display
                     When ``true``, the action's payload must be displayed
                     by clients during packaging operations.  Omission of
                     this value is considered equivalent to ``false``.
                     This attribute should not be used for copyright
-                    notices, only actual licenses or other material
+                    notices, only actual licences or other material
                     that must be displayed during operations.  The
                     method of display is at the discretion of
                     clients.
@@ -760,7 +1019,7 @@ Legacy Actions
     satisfy SVR4 dependencies.
 
     The following attributes, named in accordance with the parameters in
-    |pkginfo|, are recognized:
+    |pkginfo|, are recognised:
 
     category
               The value for the CATEGORY parameter.  The default value
@@ -811,7 +1070,12 @@ User Actions
      Users defined with this action have entries added to the
      appropriate files.
 
-     The following attributes are recognized:
+     The user action is for accounts used by daemons and other software,
+     not for accounts that people log in to.  The home directory should be
+     inside the image, not in a place like ``/home`` that might be mounted
+     from somewhere else.
+
+     The following attributes are recognised:
 
      username
                     The unique name of the user.
@@ -820,13 +1084,22 @@ User Actions
                     The encrypted password of the user.  The default
                     value is ‘``*LK*``’.
 
+                    If the value is ‘``UP``’ or is empty, the
+                    administrator is expected to set the password.  Changes
+                    made on the system to the password, or to the password
+                    ageing fields below, are then kept.  ``pkg verify`` does
+                    not report them, and ``pkg fix`` and package updates do
+                    not reset them.
+
      uid
                     The unique numeric ID of the user.  The default value
-                    is the first free value under 100.
+                    is the first free value in the range 100 to 499.  If a
+                    user of this name already exists and no ``uid`` is
+                    specified, the existing ID is kept.
 
      group
                     The name of the user's primary group.  This must be
-                    found in ``/etc/group``.
+                    found in ``/etc/group``.  This attribute is required.
 
      gcos-field
                     The real name of the user, as represented in the GECOS
@@ -841,6 +1114,11 @@ User Actions
                     The user's default shell.  The default value is
                     empty.
 
+     shell-change-ok
+                    If ``true``, then ``pkg verify`` does not report an
+                    error if the administrator has changed the login shell
+                    of the user.
+
      group-list
                     Secondary groups to which the  user  belongs.
                     See ``group(5)``.
@@ -853,12 +1131,13 @@ User Actions
      lastchg
                     The number of days between January  1,  1970,
                     and the date that the password was last modified.
-                    The default value is empty.
+                    If not specified, this is set to the date on which the
+                    user was created.
 
      min
                     The minimum number of days  required  between
                     password changes. This field must be set to 0
-                    or above to enable  password  aging.  The default
+                    or above to enable  password  ageing.  The default
                     value is empty.
 
      max
@@ -901,14 +1180,16 @@ Group Actions
      ``group(5)``.  No support is present for group passwords. Groups
      defined with this action initially have no user list.  Users
      can  be added with the user action. The following attributes
-     are recognized:
+     are recognised:
 
      groupname
                   The value for the name of the group.
 
      gid
                   The group's unique numeric id.  The default
-                  value is the first free group under 100.
+                  value is the first free group in the range 100 to 499.
+                  If a group of this name already exists and no ``gid`` is
+                  specified, the existing ID is kept.
 
      An example of a group action is::
 

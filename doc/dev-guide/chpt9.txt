@@ -18,6 +18,7 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 Chapter 9
 ---------
@@ -40,7 +41,7 @@ the package manifest with the correct *actuator* in order to cause that system
 change to occur.
 
 As discussed in *Chapter 1*, some system changes are needed to employ the
-*software self-assembly* concept used by Oracle Solaris and IPS, but system
+*software self-assembly* concept used by IPS, but system
 changes are not limited to this role.
 
 We'll discuss the available actuators in the next section and then provide some
@@ -53,9 +54,15 @@ The following tags can be added to any action in a manifest:
 
 reboot-needed
 `````````````
-This actuator takes the value ``true`` or ``false``. This actuator declares
-that installation, removal or update of the tagged action requires a
-reboot when IPS is operating on a live image.
+This actuator takes the value ``true`` or ``false``.  It declares that the
+tagged action cannot be updated or removed on a running system.  If a plan
+includes such an action and IPS is operating on a live image, IPS performs the
+operation in a new boot environment instead.  This is a clone of the running
+system, and it becomes active at the next boot.  Installing a tagged action
+for the first time does not need a new boot environment.
+
+The ``be-policy`` image property and some options to |pkg| also control when
+boot environments are created.  See *Chapter 5*.
 
 
 The following actuators are related to SMF services, and are the ones we will
@@ -63,29 +70,82 @@ focus on in this chapter.
 
 SMF Actuators
 `````````````
-SMF actuators take a single SMF FMRI as a value, possibly including globbing
-characters to match multiple FMRIs.  If the same FMRI is tagged by multiple
-actions, possibly across multiple packages being operated on, IPS will only
-trigger that actuator once.
+SMF actuators take an SMF FMRI as a value, possibly including globbing
+characters to match multiple FMRIs.  The FMRI must name a service instance,
+such as ``svc:/system/manifest-import:default``, or include a globbing
+character.  If it names a service with no instance, IPS reports an error and
+ignores it.  To name several services, repeat the actuator on the action.  If
+the same FMRI is tagged by multiple actions, possibly across multiple packages
+being operated on, IPS will only trigger that actuator once.
 
 The following list of SMF actuators describes the effect on the service FMRI
 that is the value of each named actuator:
 
   disable_fmri
-         The given service should be disabled prior to the package operation
-         being performed
+         The given service is disabled before the tagged action is
+         *removed*.  This has no effect when the action is installed or
+         updated.
 
   refresh_fmri
-         The given service should be refreshed after the package operation has
-         completed
+         The given service is refreshed after the package operation has
+         completed, if the tagged action was installed, updated or removed.
 
   restart_fmri
-         The given service should be restarted after the package operation has
-         completed
+         The given service is restarted after the package operation has
+         completed, if the tagged action was installed, updated or removed.
 
   suspend_fmri
-         The given service should be temporarily suspended prior to the package
-         operation and enabled once it has completed
+         The given service is temporarily disabled before the tagged action
+         is *updated*, and enabled again after the operation.  This has no
+         effect when the action is installed or removed.
+
+IPS does not refresh, restart or enable a service that was disabled before
+the package operation.
+
+SMF actuators only run when |pkg| is operating on the running system.  They
+also run when the global zone operates on a non-global zone that is running.
+For other images, such as a mounted boot environment or the new boot
+environment created by an update, the actuators do not run, and they are not
+saved for later.  The services start as normal when that image is booted, so
+they must cope with this.  We return to this below.
+
+By default, |pkg| does not wait for the services to finish.  With the
+``--sync-actuators`` option, |pkg| waits until each service that it refreshed
+or restarted is online again.  This is useful in a script that installs a
+package and then uses its service straight away.  A related option,
+``--sync-actuators-timeout``, is meant to limit the wait and exit with status
+8 if the time runs out.  At the time of writing the limit is not enforced on
+illumos, and the option behaves like ``--sync-actuators``.
+
+release-note
+````````````
+The ``release-note`` actuator can be added to ``file`` actions.  It marks the
+file as release notes: text that the administrator should see when the package
+is installed or updated.
+
+The value is a package FMRI.  The notes are shown if that package was
+installed before the operation started, at an older version than the one in
+the FMRI.  The special name ``feature/pkg/self`` means the package that
+contains the action.  The special FMRI ``feature/pkg/self@0`` means that the
+notes are shown only when the package is first installed.
+
+For example, the notes in the following file are shown when the package is
+updated from a version older than 2.0::
+
+    file path=usr/share/doc/release-notes/myapp-2.0.txt owner=root group=bin \
+        mode=0444 release-note=feature/pkg/self@2.0
+
+After an operation with release notes, |pkg| says how to display them.  It
+shows them directly if ``-v`` was used, or if the ``file`` action also has
+``must-display=true``.  The notes are saved in the image, and
+``pkg history -N`` shows them again.  For example, ``pkg history -n 1 -N``
+shows the notes for the most recent operation.  Use this to read the notes
+after booting into a new boot environment.
+
+Package Actuators
+`````````````````
+Some actuators apply to a package, not to an action.  They update or remove
+other packages when the package is uninstalled.  See *Chapter 10*.
 
 
 Delivering an SMF Service
@@ -96,7 +156,7 @@ package delivers the SMF manifest file and method script, and the packaged
 application requires that the SMF service it delivers must be available
 after package installation.
 
-In older Oracle Solaris releases, SVR4 post-install scripting would run an SMF
+With SVR4 packaging, post-install scripting would run an SMF
 command to restart the ``svc:/system/manifest-import:default`` service.
 
 In IPS, the action delivering the manifest file into ``lib/svc/manifest`` or
@@ -109,8 +169,14 @@ SMF manifest to be added, updated, or removed.
 
 If the package is added to a live-system, this action is performed once all
 packages have been added to the system during that packaging operation.  If the
-package is added to an alternate boot environment, this action is performed
-during the first boot of that boot environment.
+package is added to an alternate boot environment, the actuator does not run.
+The manifest is still imported, because the ``manifest-import`` service runs
+at each boot and imports new and changed manifests.
+
+Keep this in mind when you design a self-assembly service.  An actuator makes
+something happen promptly on a running system.  It does not guarantee that the
+service runs when the packaged content changes.  The service must also do the
+right thing when it starts at boot and finds that its inputs have changed.
 
 A Service That Runs Once
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -138,10 +204,10 @@ service.
 
 Our method script is::
 
-    #!/usr/bin/sh
+    #!/bin/sh
     . /lib/svc/share/smf_include.sh
     assembled=$(/usr/bin/svcprop -p config/assembled $SMF_FMRI)
-    if [ "$assembled" == "true" ] ; then
+    if [ "$assembled" = "true" ] ; then
         exit $SMF_EXIT_OK
     fi
     svccfg -s $SMF_FMRI setprop config/assembled = true
@@ -180,10 +246,10 @@ Our SMF service manifest is::
         </dependency>
 
         <dependent
-                name='myapplication_self-assembly-complete'
+                name='myapplication_run-once'
                 grouping='optional_all'
                 restart_on='none'>
-                <service_fmri value='svc:/milestone/self-assembly-complete' />
+                <service_fmri value='svc:/application/myapplication:default' />
         </dependent>
         <instance enabled='true' name='default'>
                 <exec_method
@@ -212,8 +278,8 @@ Our SMF service manifest is::
 
 Note that the SMF service has a ``startd/duration`` property set to
 ``transient`` so that |svc.startd| doesn't track processes for this service.
-Also note that it adds itself as a dependency to the ``self-assembly-complete``
-system milestone.
+Also note that it adds itself as a dependency of the service that runs the
+application, so the application does not start until it has been configured.
 
 
 
