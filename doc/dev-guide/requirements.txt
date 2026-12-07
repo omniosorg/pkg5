@@ -1,0 +1,8 @@
+#
+# The python modules needed to build the developer guide.
+# See the Makefile in this directory.
+#
+docutils==0.21.2
+rst2pdf==0.103.1
+sphinx==9.1.1
+furo==2025.12.19
