@@ -1,0 +1,36 @@
+/*
+ * Additional styles for the HTML version of the IPS developers' guide.
+ */
+
+/*
+ * The logo has dark lettering.  Give it a light background so that it can
+ * still be read when the dark colour scheme is in use.
+ */
+.sidebar-logo {
+	background: #ffffff;
+	border-radius: 6px;
+	padding: 0.5rem;
+	box-sizing: border-box;
+}
+
+/*
+ * Use the theme's code background colour for all preformatted text.  conf.py
+ * sets this to a warm shade for the light colour scheme.
+ */
+.highlight,
+pre.literal-block {
+	background: var(--color-code-background);
+}
+
+/*
+ * Much of the book is indented in the source, which makes those paragraphs
+ * and lists block quotes.  They are not quotations, so show them as ordinary
+ * text with a small indent and not in the theme's shaded quotation style.
+ */
+blockquote {
+	background: none;
+	border-left: none;
+	margin-left: 0;
+	margin-right: 0;
+	padding: 0 0 0 1.5rem;
+}

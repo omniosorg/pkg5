@@ -18,6 +18,7 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 Chapter 6
 ---------
@@ -27,7 +28,7 @@ Specifying Dependencies
 
 Dependencies define how packages are related.
 
-IPS provide a variety of different dependency types as discussed in 
+IPS provide a variety of different dependency types as discussed in
 *Chapter 3*. In this chapter we go into more detail about how each
 dependency type can be used to control the software that is installed.
 
@@ -47,13 +48,16 @@ a manifest during package creation.
 
 The most basic type of dependency is the ``require`` dependency.
 
-If a package A@1.0 contains a ``require`` dependency on package B@2,
-it means that if A@1.0 is installed, a version of B at 2 or higher
-must be installed as well.
+If a package ``A@1.0`` contains a ``require`` dependency on package
+``B@2``, it means that if ``A@1.0`` is installed, a version of B at 2 or
+higher must be installed as well.
 
 This acceptance of higher versioned packages reflects the implicit
 expectation of binary compatibility in newer versions of existing
 packages.
+
+A ``require`` dependency cannot be satisfied by a package that is
+obsolete (see *Chapter 10*).
 
 These dependencies are typically used to express functional dependencies
 such as libraries or interpreters such as Python, Perl, etc.  The version
@@ -125,8 +129,8 @@ of the requisite X client library package as the predicate.
 
 An example conditional dependency is::
 
-    depend type=conditional fmri=library/python-2/pycurl-26 \
-        predicate=runtime/python-26
+    depend type=conditional fmri=library/python-3/pycurl-315 \
+        predicate=runtime/python-315
 
 ``group``
 `````````
@@ -134,8 +138,8 @@ An example conditional dependency is::
 The ``group`` dependency is used to construct groups of packages.
 
 The group dependency will ignore the version specified; any version of the
-named package satisfies this dependency.  The named package
-is required unless the package has been placed on the avoid list (see |pkg|),
+named package satisfies this dependency, including an obsolete version.  The
+named package is required unless the package has been placed on the avoid list (see |pkg|),
 the package is rejected with ``pkg install --reject``, or the package is
 uninstalled with ``pkg uninstall``.
 
@@ -147,9 +151,8 @@ package is uninstalled again.
 
 A good example of how to use these dependencies is to construct packages
 containing group dependencies on packages that are needed for typical uses
-of a system.  Some examples might be ``solaris-small-server``,
-``solaris-desktop`` or ``developer-gnu``.  A set of Oracle Solaris packages
-delivering group dependencies is shown in *Chapter 13*.
+of a system.  Some examples might be ``small-server``,
+``desktop`` or ``developer-gnu``.
 
 The administrator could install all that apply and know that over subsequent
 updates to newer versions of the OS, the appropriate packages would be added
@@ -160,11 +163,30 @@ An example ``group`` dependency is::
     depend fmri=package/pkg type=group
 
 
+``group-any``
+`````````````
+
+The ``group-any`` dependency is the ``group`` version of ``require-any``.  It
+names several packages, using more than one ``fmri`` attribute, and at least
+one of them must be installed unless they have been avoided.
+
+As with ``group``, the version is ignored and an obsolete package satisfies the
+dependency.  The dependency is ignored if all of the named packages are on the
+avoid list or have been rejected, or if no publisher knows about any of them.
+If |pkg| has a choice, it prefers a package that is not obsolete.
+
+Use this in a group package when any one of several packages will do the job,
+and the administrator should be free to choose.
+
+An example ``group-any`` dependency is::
+
+    depend type=group-any fmri=pkg:/editor/vim fmri=pkg:/editor/nano
+
 ``origin``
 ``````````
 
 The ``origin`` dependency exists to resolve upgrade issues that require
-intermediate transitions. The default behavior is to specify the minimum
+intermediate transitions. The default behaviour is to specify the minimum
 version of a package (if installed) that must be present on the system being
 updated.
 
@@ -180,7 +202,7 @@ Thus, ``pkg update database-package`` would not select version 5
 in this case but would pick version 3 instead as the latest possible
 version it could upgrade to.
 
-The behavior of this dependency can be modified by the ``root-image`` attribute
+The behaviour of this dependency can be modified by the ``root-image`` attribute
 being set to ``true``; in this case the named package must be at the specified
 version or greater if it is present in the running system, rather than the image
 being updated.
@@ -188,9 +210,35 @@ being updated.
 This is generally used for operating system issues such as dependencies on boot
 block installers.
 
+An ``origin`` dependency is always satisfied if the package is not installed,
+or if the dependency has no version.
+
 An example ``origin`` dependency is::
 
     depend fmri=pkg:/database/mydb@3.0 type=origin
+
+Firmware Dependencies
+,,,,,,,,,,,,,,,,,,,,,
+
+There is one special form of ``origin`` dependency.  If ``root-image`` is
+``true`` and the package name starts with ``feature/firmware/``, the dependency
+is not on a package at all.  Instead, |pkg| checks the firmware of the devices
+in the running system before it installs the package.
+
+The rest of the package name is the name of a *firmware enumerator*, a program
+in ``/usr/lib/fwenum``.  |pkg| runs it, passing the other attributes of the
+``depend`` action as *name*\=\ *value* arguments.  The enumerator exits with
+zero if all is well, or with the number of devices that have firmware which is
+too old.  If the enumerator is not installed, the dependency is satisfied.
+
+By convention, the ``minimum-version`` attribute holds the firmware version
+that is needed.  |pkg| includes it in the error message.
+
+For example, a package delivering a driver that needs a minimum firmware
+version could contain::
+
+    depend type=origin root-image=true \
+        fmri=pkg:/feature/firmware/mydriver minimum-version=1.0.0.0
 
 
 ``parent``
@@ -199,17 +247,23 @@ An example ``origin`` dependency is::
 The ``parent`` dependency is used for zones or other child images.  In
 this case, the dependency is only checked in the child image, and specifies a
 package and version that must be present in the parent image or global
-zone. The version specified must match to the level of precision
-specified.
+zone.  The parent image must have the package installed at the specified
+version or greater.  If the dependency names a publisher, the package in the
+parent image must be from that publisher too.
 
-For example, if the ``parent`` dependency is on A@2.1, then any version of A
-beginning with 2.1. will match.  This dependency is often used to require that
-packages are kept in sync between non-global zones and the global zone, and as
-a short cut a special package name ``feature/package/dependency/self`` is used
-as a synonym for the exact version of the package that contains this dependency.
+For example, a ``parent`` dependency on ``A@2.1`` is satisfied if the parent
+image has ``A@2.1``, ``A@2.1.3`` or ``A@3.0`` installed.  It is not satisfied
+by ``A@2.0``, or if A is not installed in the parent.
+
+This dependency is often used to keep packages in sync between non-global
+zones and the global zone.  As a short cut, the special package name
+``feature/package/dependency/self`` stands for the package that contains the
+dependency.  The match is then stricter: the parent image must have the *same*
+version of the package installed, down to the timestamp, and from the same
+publisher.
 
 This is used to keep key operating system components, such as ``libc.so.1``
-installed in the zone synchronized with the kernel installed in the global zone.
+installed in the zone synchronised with the kernel installed in the global zone.
 The ``parent`` dependency is also discussed in *Chapter 12*.
 
 An example ``parent`` dependency is::
@@ -221,13 +275,14 @@ An example ``parent`` dependency is::
 ``incorporate``
 ```````````````
 
-The ``incorporate`` dependency is heavily used in Oracle Solaris to ensure that
+The ``incorporate`` dependency is used to ensure that
 compatible versions of software are installed together.
 
-The basic mechanism is like that of an ``optional`` dependency, except
-that the version matching is that of the ``parent`` dependency: if this package
-is present, it must be at the specified version to the level
-specified.
+The basic mechanism is like that of an ``optional`` dependency, but the
+version is matched differently.  If the target package is installed, its
+version must start with the version in the dependency.  For example, an
+``incorporate`` dependency on ``A@1.4.3`` allows ``A@1.4.3`` and
+``A@1.4.3.7``, but not ``A@1.4.4`` or ``A@1.4.2``.
 
 How these dependencies are typically used is that many of
 them are placed in the same package to define a surface in the package
@@ -239,7 +294,7 @@ together and are not separately versioned, like much of the kernel.
 An example ``incorporate`` dependency is::
 
     depend type=incorporate \
-        fmri=pkg:/driver/network/ethernet/e1000g@0.5.11,5.11-0.175.0.0.0.2.1
+        fmri=pkg:/driver/network/e1000g@0.5.11,5.11-151056.0
 
 
 ``exclude``
@@ -270,7 +325,7 @@ above, packages can define the ways in which they are allowed to be upgraded.
 In general, we often desire that a group of packages installed on a system
 be supported and upgraded as a group: Either all packages in the group are
 updated, or none of the packages in the group are updated. As mentioned earlier,
-this is the reason for using the ``incorporate`` dependency in Oracle Solaris.
+this is the reason for using the ``incorporate`` dependency.
 
 The following three partial package manifests show the relationship
 between the ``foo`` and ``bar`` packages and the ``myincorp`` incorporation
@@ -310,6 +365,11 @@ upgraded).
 Note here that because ``foo`` and ``bar`` both have ``require`` dependencies on
 the ``myincorp`` package, the incorporation package must always be installed.
 
+What if the administrator runs ``pkg update foo@2.0`` while ``myincorp@1.0``
+is installed?  The operation fails.  |pkg| does not look for a newer
+incorporation that would allow it.  The administrator has to update both, with
+``pkg update myincorp foo@2.0``.
+
 
 However, conflicting with the requirement we stated at the beginning of this
 section, there are some situations where we might want to relax the
@@ -348,6 +408,57 @@ This incorporation includes our ``depend`` action by default, constraining
 The ``bar`` package is free from the incorporation constraints, and can be
 upgraded to version 2.0 if necessary.
 
+If a package is kept in sync with the global zone by a ``parent`` dependency
+on ``feature/package/dependency/self``, unlocking it in the global zone
+unlocks it in the linked zones too.  The zones inherit the facet, and the
+inherited value overrides any setting made in the zone.  See *Chapter 7*.
+
+
+Install Holds
+`````````````
+
+When you install a package by name, ``pkg install`` normally leaves the
+installed incorporations alone, unless you name them too.  There is one
+exception.  If another installed package depends on a specific version of an
+incorporation, that incorporation is free to change.  This is usually because
+it is constrained by a higher-level incorporation.
+
+That exception can cause surprises.  The core of the operating system is
+constrained by an incorporation so that it is only updated as a set.
+Installing some unrelated package should not bring a newer version of the
+operating system along with it.
+
+A package can prevent this by declaring an *install hold*::
+
+    set name=pkg.depend.install-hold value=core-os
+
+A package with an install hold stays as it is, along with any incorporations
+that it incorporates.  To release the hold, name a package with the same hold
+name on the command line.  Hold names are hierarchical, so naming a package
+with the hold ``core-os`` also releases holds such as ``core-os.network``.
+
+Install holds do not affect ``pkg update`` when it is run with no package
+names to update everything.
+
+
+Explicit Install
+````````````````
+
+Some packages should be in a repository but not installed automatically.  An
+interim fix for one site is an example, or a package that replaces part of
+another package.
+
+A package that contains the action::
+
+    set name=pkg.depend.explicit-install value=true
+
+is only installed when it is named on the |pkg| command line.  |pkg| does not
+pick it to satisfy a dependency, and ``pkg update`` does not install it.  Once
+it is installed, it is updated like any other package.
+
+There is one exception, for linked images.  If the package has a ``parent``
+dependency on ``feature/package/dependency/self`` and is installed in the
+parent image, |pkg| can select it in the child so that the two stay in sync.
 
 Freezing
 ````````
@@ -362,10 +473,40 @@ at runtime.
 Using the ``pkg freeze`` command, the administrator can prevent a given
 package from being updated past either its current version, or a version
 specified on the command line.  This capability is effectively the same as an
-``incorporate`` dependency.
+``incorporate`` dependency.  For example::
+
+    # pkg freeze -c "Awaiting certification" database/mydb@3.0
+    database/mydb was frozen at 3.0
+    # pkg freeze
+    NAME               VERSION                     DATE                     COMMENT
+    database/mydb      3.0                         07 Dec 2026 13:01:53 UTC Awaiting certification
+    # pkg unfreeze database/mydb
+    database/mydb was unfrozen.
+
+A freeze stays in place until it is removed with ``pkg unfreeze``.  If a
+frozen package blocks an operation, |pkg| says so and shows the comment that
+was recorded with the freeze.
 
 See the |pkg| man page for more information on the ``freeze`` command.
 
-In order to apply more complex dependencies to an image, it is necessary to
-create and install a package that includes those dependencies.
+
+Avoiding Packages
+`````````````````
+
+``pkg avoid`` puts a package on the *avoid list* of the image.  Only packages
+that are not installed can be avoided.  |pkg| does not install an avoided
+package to satisfy a ``group`` or ``group-any`` dependency.  It still installs
+it if another kind of dependency, such as ``require``, needs it.  Installing
+the package by name takes it off the list again.
+
+|pkg| also adds a package to the avoid list when the administrator uninstalls
+it, or rejects it with ``--reject``, while an installed package has a
+``group`` dependency on it.
+
+``pkg avoid`` with no arguments lists the avoided packages, and the installed
+packages that have ``group`` dependencies on them.  ``pkg unavoid`` takes
+packages off the list.
+
+To apply more complex dependencies to an image, create and install a
+package that includes those dependencies.
 

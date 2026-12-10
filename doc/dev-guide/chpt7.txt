@@ -18,6 +18,7 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 Chapter 7
 ---------
@@ -31,12 +32,12 @@ IPS to provide different installation options to the end user.
 Variants
 ~~~~~~~~
 
-Since Oracle Solaris supports multiple architectures, one common error
+Where an operating system supports multiple architectures, one common error
 made with the SVR4 packaging system was the accidental installation
 of packages for an incorrect architecture. With the introduction of
 software repositories, the prospect of maintaining a separate
 repository for each supported architecture seemed unappealing
-to ISVs and error prone for customers.  As a result,  IPS supports
+to software vendors and error prone for customers.  As a result,  IPS supports
 installation of a single package on multiple architectures.
 
 The mechanism that implements this feature is called a
@@ -44,15 +45,30 @@ The mechanism that implements this feature is called a
 to determine which software components are actually installed.
 
 A variant has two parts: its name, and the list of possible values.
-The variants defined in Oracle Solaris 11 are:
+The variants which are set in every image are:
 
-    ========================    =================
-    Name	     	      	Values
-    ========================    =================
-    variant.arch                sparc, i386
-    variant.opensolaris.zone    global, nonglobal
-    variant.debug.*             true, false
-    ========================    =================
+    =============================    =================
+    Name                             Values
+    =============================    =================
+    variant.arch                     i386, aarch64
+    variant.opensolaris.zone         global, nonglobal
+    variant.opensolaris.imagetype    full, partial
+    =============================    =================
+
+``variant.arch`` is set when the image is created, to the architecture of the
+system as reported by ``uname -p``.  The values shown are the ones OmniOS
+uses.  Packages built for Oracle Solaris use ``sparc`` and ``i386``.
+
+``variant.opensolaris.zone`` says if the image is a global zone or a
+non-global zone.  See *Chapter 12*.
+
+``variant.opensolaris.imagetype`` says if the image is a complete system.  It
+is ``partial`` in ``sparse(7)`` and ``pkgsrc(7)`` zones, which mount ``/usr``,
+``/lib`` and ``/sbin`` from the global zone, and ``full`` elsewhere.  Use it
+to leave out content or dependencies that make no sense in such a zone.
+
+Names starting with ``variant.debug.`` are reserved for variants that select
+debugging versions of components.  These are described below.
 
 Variants appear in two places in a package:
 
@@ -66,39 +82,46 @@ Variants appear in two places in a package:
 For example, a package that delivers the symbolic link ``/var/ld/64``
 might include::
 
-    set name=variant.arch value=sparc value=i386
+    set name=variant.arch value=aarch64 value=i386
     dir group=bin mode=0755 owner=root path=var/ld
     dir group=bin mode=0755 owner=root path=var/ld/amd64 \
         variant.arch=i386
-    dir group=bin mode=0755 owner=root path=var/ld/sparcv9 \
-        variant.arch=sparc
-    link path=var/ld/32 target=.
-    link path=var/ld/64 target=sparcv9 variant.arch=sparc
+    dir group=bin mode=0755 owner=root path=var/ld/aarch64 \
+        variant.arch=aarch64
+    link path=var/ld/32 target=. variant.arch=i386
+    link path=var/ld/64 target=aarch64 variant.arch=aarch64
     link path=var/ld/64 target=amd64 variant.arch=i386
 
-Note that components that are delivered on both sparc and i386 receive
+Note that components that are delivered on both architectures receive
 no variant tag, but those delivered to one architecture or the other
 receive the appropriate tag.  It is perfectly reasonable for actions
 to contain multiple tags for different variant names; there might be
-debug and nondebug binaries for both sparc and i386.
+debug and nondebug binaries for both architectures.  An action is installed
+only if all of its variant tags match the values set in the image.
 
-In Oracle Solaris, kernel components are commonly elided from packages
+Kernel components are commonly elided from packages
 installed in zones, as they serve no useful purpose.  Thus, they are
 marked with the ``opensolaris.zone`` variant set to ``global`` so that they
 are not installed in non-global zones.  This is typically done in the
 manifest during publication with a |pkgmogrify| rule.  Thus the packages
-from the i386 and sparc builds are already marked for zones.  We then
-use the |pkgmerge| command to take the packages from the sparc and i386
-builds and merge them together.  This is far more reliable and faster
-than attempting to construct such packages manually.
+from the builds for each architecture are already marked for zones.  The
+|pkgmerge| command can then be used to take the packages from the builds for
+different architectures and merge them together.  This is far more reliable
+and faster than attempting to construct such packages manually.
 
 The ``variant.debug.*`` portion of the variant namespace is explicitly
-predefined to have a default version of ``false``; thus, developers
+predefined to have a default value of ``false``; thus, developers
 can provide debug versions of their components, tagged with the
 appropriate variant, and users can select that variant if problems
 arise.  Remember that variants are set per image, so selecting a
 suitable name that is unique at the appropriate resolution for that
 piece of software is important.
+
+If a file has a debug and a non-debug version, tag both of them, so that only
+one is installed::
+
+    file path=usr/lib/libfoo.so.1 variant.debug.foo=false ...
+    file debug/libfoo.so.1 path=usr/lib/libfoo.so.1 variant.debug.foo=true ...
 
 In addition, any variant tags not described here are assumed to
 have a default value of ``false`` in the image.  This allows
@@ -114,12 +137,18 @@ The |pkgmerge| man page provides several examples of merging packages. Note
 that it will merge across multiple different variants at the same time if
 needed.
 
+``pkg variant`` shows the variants set in an image.  Add ``-a`` to include the
+variants used by the installed packages, and ``-v`` to show the possible
+values.  Use ``pkg change-variant`` to change a variant, for example::
+
+    # pkg change-variant variant.debug.foo=true
+
 Facets
 ~~~~~~
 
 Often, package developers have optional portions of their software
 that actually belong with the main body, but some people might not
-want to install.  Some examples are localization files for different
+want to install.  Some examples are localisation files for different
 locales, man pages and other documentation, header files needed
 only by developers or DTrace users.
 
@@ -136,14 +165,19 @@ the lists of available packages.
 IPS has implemented a mechanism similar to variants called *facets*
 to deal with this problem.  Like variants, facets have a name and
 a value. The value is either set to ``true`` or ``false`` in the
-image.  The default value is ``true``. The facet namespace is hierarchal,
-with matching rules such that the longest match wins.
+image.  The facet namespace is hierarchical, and a facet can be set in the
+image using a pattern, such as ``facet.locale.*``.
 
-For example, the default value for all facets is ``true``; the |pkg| client
-implicitly sets ``facet.*`` to ``true``.
-Documentation in Oracle Solaris packages is tagged with the type of
-documentation.  For example, man pages are tagged with
-``facet.doc.man=true`` in the package manifests.
+To find the value of a facet, |pkg| first looks for one set in the image with
+that name.  If there is none, it uses the longest pattern that matches.  If no
+pattern matches, it uses the default.  The default is ``true``, with two
+exceptions.  Facets with names starting ``facet.debug.`` or
+``facet.optional.`` default to ``false``.  Use these for content that most
+people will not want, such as debugging information.
+
+Facets are applied to actions as tags.  For example, man pages are usually
+tagged with ``facet.doc.man=true``, and header files with
+``facet.devel=true``.
 
 The following commands include man pages but exclude all other documentation
 from being installed in this image::
@@ -151,20 +185,35 @@ from being installed in this image::
     # pkg change-facet facet.doc.*=false
     # pkg change-facet facet.doc.man=true
 
-Similarly, the following commands install only the German localization in this
+Similarly, the following commands install only the German localisation in this
 image::
 
     # pkg change-facet facet.locale.*=false
     # pkg change-facet facet.locale.de=true
 
-If an action contains multiple facet tags, the action is installed if the value
-of any of the facet tags is ``true``.
+You can leave the ``facet.`` prefix off the name given to
+``pkg change-facet``.  Setting a facet to ``None`` removes it from the image,
+so that it goes back to its default.
 
-The ``pkg facet`` command is useful in determining which facets are
-set in the image.
+The value of a facet tag on an action is normally ``true``.  If an action has
+several facet tags with the value ``true``, it is installed if *any* of those
+facets is ``true`` in the image.
+
+A facet tag can also have the value ``all``.  All of the facets tagged ``all``
+on an action must be ``true`` in the image for the action to be installed.
+The rule above still applies to the facets tagged ``true``.  For example,
+suppose we deliver documentation in several languages.  We want a file
+installed only if documentation is wanted *and* one of its locales is
+selected::
+
+    file path=usr/share/doc/foo/README.en facet.doc=all \
+        facet.locale.en_GB=true facet.locale.en_US=true ...
+
+``pkg facet`` shows the facets set in the image.  Add ``-a`` to include the
+facets used by the installed packages.
 
 The package developer can use |pkgmogrify| to quickly tag his
-man pages, localizations, etc. using regular expressions to
+man pages, localisations, etc. using regular expressions to
 match the different types of files.  This is described in detail
 in *Chapter 8*.
 
@@ -172,80 +221,49 @@ Facets can also be used to manage dependencies, essentially turning
 dependencies on and off, depending on whether the facet is set.  See
 *Chapter 6* for a discussion of ``facet.version-lock.*``.
 
+Facets in Linked Images
+```````````````````````
 
-Oracle Solaris facets that might be of use for software developers include:
+A linked child image inherits some facets from its parent image.  A zone
+whose brand links it to the global zone is an example; see *Chapter 12*.  The
+inherited facets are the ones that control ``incorporate`` dependencies on
+packages that must be kept in sync between the two images.  In practice these
+are the ``facet.version-lock.*`` facets.
 
+An inherited facet overrides a facet of the same name set in the child image.
+The local setting is kept, but it is *masked* and has no effect.  The ``SRC``
+column of ``pkg facet`` shows where each value came from: ``local``,
+``parent``, or ``system`` for a default.  ``pkg facet -m`` also shows the
+masked facets.  You cannot change an inherited facet from inside the child
+image.
 
-========================  ==================        ==================
-facet.devel               facet.locale.es_BO        facet.locale.lt_LT
-facet.doc                 facet.locale.es_CL        facet.locale.lv
-facet.doc.man             facet.locale.es_CO        facet.locale.lv_LV
-facet.doc.pdf             facet.locale.es_CR        facet.locale.mk
-facet.doc.info            facet.locale.es_DO        facet.locale.mk_MK
-facet.doc.html            facet.locale.es_EC        facet.locale.ml
-facet.locale              facet.locale.es_ES        facet.locale.ml_IN
-facet.locale.af           facet.locale.es_GT        facet.locale.mr
-facet.locale.af_ZA        facet.locale.es_HN        facet.locale.mr_IN
-facet.locale.ar           facet.locale.es_MX        facet.locale.ms
-facet.locale.ar_AE        facet.locale.es_NI        facet.locale.ms_MY
-facet.locale.ar_BH        facet.locale.es_PA        facet.locale.mt
-facet.locale.ar_DZ        facet.locale.es_PE        facet.locale.mt_MT
-facet.locale.ar_EG        facet.locale.es_PR        facet.locale.nb
-facet.locale.ar_IQ        facet.locale.es_PY        facet.locale.nb_NO
-facet.locale.ar_JO        facet.locale.es_SV        facet.locale.nl
-facet.locale.ar_KW        facet.locale.es_US        facet.locale.nl_BE
-facet.locale.ar_LY        facet.locale.es_UY        facet.locale.nl_NL
-facet.locale.ar_MA        facet.locale.es_VE        facet.locale.nn
-facet.locale.ar_OM        facet.locale.et           facet.locale.nn_NO
-facet.locale.ar_QA        facet.locale.et_EE        facet.locale.no
-facet.locale.ar_SA        facet.locale.eu           facet.locale.or
-facet.locale.ar_TN        facet.locale.fi           facet.locale.or_IN
-facet.locale.ar_YE        facet.locale.fi_FI        facet.locale.pa
-facet.locale.as           facet.locale.fr           facet.locale.pa_IN
-facet.locale.as_IN        facet.locale.fr_BE        facet.locale.pl
-facet.locale.az           facet.locale.fr_CA        facet.locale.pl_PL
-facet.locale.az_AZ        facet.locale.fr_CH        facet.locale.pt
-facet.locale.be           facet.locale.fr_FR        facet.locale.pt_BR
-facet.locale.be_BY        facet.locale.fr_LU        facet.locale.pt_PT
-facet.locale.bg           facet.locale.ga           facet.locale.ro
-facet.locale.bg_BG        facet.locale.gl           facet.locale.ro_RO
-facet.locale.bn           facet.locale.gu           facet.locale.ru
-facet.locale.bn_IN        facet.locale.gu_IN        facet.locale.ru_RU
-facet.locale.bs           facet.locale.he           facet.locale.ru_UA
-facet.locale.bs_BA        facet.locale.he_IL        facet.locale.rw
-facet.locale.ca           facet.locale.hi           facet.locale.sa
-facet.locale.ca_ES        facet.locale.hi_IN        facet.locale.sa_IN
-facet.locale.cs           facet.locale.hr           facet.locale.sk
-facet.locale.cs_CZ        facet.locale.hr_HR        facet.locale.sk_SK
-facet.locale.da           facet.locale.hu           facet.locale.sl
-facet.locale.da_DK        facet.locale.hu_HU        facet.locale.sl_SI
-facet.locale.de           facet.locale.hy           facet.locale.sq
-facet.locale.de_AT        facet.locale.hy_AM        facet.locale.sq_AL
-facet.locale.de_BE        facet.locale.id           facet.locale.sr
-facet.locale.de_CH        facet.locale.id_ID        facet.locale.sr_ME
-facet.locale.de_DE        facet.locale.is           facet.locale.sr_RS
-facet.locale.de_LI        facet.locale.is_IS        facet.locale.sv
-facet.locale.de_LU        facet.locale.it           facet.locale.sv_SE
-facet.locale.el           facet.locale.it_CH        facet.locale.ta
-facet.locale.el_CY        facet.locale.it_IT        facet.locale.ta_IN
-facet.locale.el_GR        facet.locale.ja           facet.locale.te
-facet.locale.en           facet.locale.ja_JP        facet.locale.te_IN
-facet.locale.en_AU        facet.locale.ka           facet.locale.th
-facet.locale.en_BW        facet.locale.ka_GE        facet.locale.th_TH
-facet.locale.en_CA        facet.locale.kk           facet.locale.tr
-facet.locale.en_GB        facet.locale.kk_KZ        facet.locale.tr_TR
-facet.locale.en_HK        facet.locale.kn           facet.locale.uk
-facet.locale.en_IE        facet.locale.kn_IN        facet.locale.uk_UA
-facet.locale.en_IN        facet.locale.ko           facet.locale.vi
-facet.locale.en_MT        facet.locale.ko_KR        facet.locale.vi_VN
-facet.locale.en_NZ        facet.locale.ks           facet.locale.zh
-facet.locale.en_PH        facet.locale.ks_IN        facet.locale.zh_CN
-facet.locale.en_SG        facet.locale.ku           facet.locale.zh_HK
-facet.locale.en_US        facet.locale.ku_TR        facet.locale.zh_HK
-facet.locale.en_ZW        facet.locale.ky           facet.locale.zh_SG
-facet.locale.eo           facet.locale.ky_KG        facet.locale.zh_TW
-facet.locale.es_AR        facet.locale.lg
-========================  ==================        ==================
+Commonly Used Facets
+````````````````````
 
+Facet names are a convention between the people who build packages and the
+people who install them.  You can use any name.  The following facets are
+widely used:
 
+    ========================  ==============================================
+    Facet                     Used for
+    ========================  ==============================================
+    facet.devel               Header files, static libraries, ``pkg-config``
+                              and ``cmake`` data, and other files that are
+                              only needed to build software.
+    facet.doc                 Documentation in general.
+    facet.doc.man             Manual pages.
+    facet.doc.pdf             Documentation in PDF form.
+    facet.doc.info            Documentation in GNU Info form.
+    facet.doc.html            Documentation in HTML form.
+    facet.locale.*            Files specific to a locale, for example
+                              ``facet.locale.de`` or ``facet.locale.fr_CA``.
+    facet.optional.*          Content that is not installed unless it is
+                              asked for.
+    facet.debug.*             Debugging content that is not installed unless
+                              it is asked for.
+    facet.version-lock.*      Applied to ``incorporate`` dependencies; see
+                              *Chapter 6*.
+    ========================  ==============================================
+
+The facets that are used when packaging OmniOS are described in *Chapter 13*.
 

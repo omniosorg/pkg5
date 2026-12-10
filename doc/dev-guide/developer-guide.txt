@@ -18,10 +18,11 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 Packaging and Delivering Software with the Image Packaging System
 =================================================================
-A developer's guide
+A developers' guide
 ^^^^^^^^^^^^^^^^^^^
 
 .. raw:: pdf
@@ -45,51 +46,6 @@ A developer's guide
       |                          |                    |
       +--------------------------+--------------------+
 
-.. header::
-
-   .. oddeven::
-
-      .. class:: headertable
-
-      +-----------------------------------------------+
-      |                     .. class:: footerright    |
-      |                                               |
-      |                         ###Section###         |
-      |                                               |
-      +-----------------------------------------------+
-
-
-      .. class:: headertable
-
-      +-----------------------------------------------+
-      | .. class:: footerleft                         |
-      |                                               |
-      |     ###Section###                             |
-      |                                               |
-      +-----------------------------------------------+
-
-
-.. footer::
-
-   .. oddeven::
-
-      .. class:: footertableright
-
-      +------------------------------------------------------+
-      |                                .. class:: pageright  |
-      |                                                      |
-      |                                  ###Page###          |
-      +------------------------------------------------------+
-
-      .. class:: footertableleft
-
-      +---------------------+--------------------------------+
-      | .. class:: pageleft | .. class:: footerleft          |
-      |                     |                                |
-      |    ###Page###       |      ###Title###               |
-      +---------------------+--------------------------------+
-
-
 .. raw:: pdf
 
     PageBreak oneColumn
@@ -97,43 +53,51 @@ A developer's guide
 ::
 
     Copyright © 2011, Oracle and/or its affiliates. All rights reserved.
+    Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
+
+    The contents of this document are subject to the terms of the Common
+    Development and Distribution License (the "License").  You may not use
+    this document except in compliance with the License.
+
+    You can obtain a copy of the License at
+    http://www.opensolaris.org/os/licensing.  See the License for the
+    specific language governing permissions and limitations under the
+    License.
+
     This document is provided for information purposes only and the
     contents hereof are subject to change without notice. This document is
     not warranted to be error-free, nor subject to any other warranties or
     conditions, whether expressed orally or implied in law, including
     implied warranties and conditions of merchantability or fitness for a
-    particular purpose. We specifically disclaim any liability with
-    respect to this document and no contractual obligations are formed
-    either directly or indirectly by this document. This document may not
-    be reproduced or transmitted in any form or by any means, electronic
-    or mechanical, for any purpose, without our prior written permission.
-    Oracle and Java are registered trademarks of Oracle and/or its
-    affiliates. Other names may be trademarks of their respective owners.
+    particular purpose.
 
-    Intel and Intel Xeon are trademarks or registered trademarks of Intel
-    Corporation. All SPARC trademarks are used under license and are
-    trademarks or registered trademarks of SPARC International, Inc. AMD,
-    Opteron, the AMD logo, and the AMD Opteron logo are trademarks or
-    registered trademarks of Advanced Micro Devices.  UNIX is a registered
-    trademark licensed through X/Open Company, Ltd. 0611
+    Oracle and Java are registered trademarks of Oracle and/or its
+    affiliates.  UNIX is a registered trademark of The Open Group.  Other
+    names may be trademarks of their respective owners.
 
 Preface
 -------
 
-        In Oracle Solaris 11 and onwards, system software is packaged with
+        In OmniOS, as in other illumos distributions and in Oracle Solaris
+        11, system software is packaged with
         the Image Packaging System, or IPS.  IPS takes care of
         installing new software and upgrading that software.
 
         This manual is for developers and advanced administrators who want
         to better understand IPS, how to use it to package their own
-        software, and want to understand how Oracle Solaris is packaged with
+        software, and want to understand how OmniOS is packaged with
         IPS.
+
+        This guide was first written by the developers of IPS at Oracle for
+        the release of Oracle Solaris 11 in 2011.  It has since been revised
+        to describe IPS as it is delivered with OmniOS, and to cover the
+        features that have been added to IPS since then.
 
         Special attention is given to the underlying design
         concepts and design patterns so that readers can more readily
-        understand and utilize the more advanced features of IPS.
+        understand and utilise the more advanced features of IPS.
 
-How this book is organized
+How this book is organised
 --------------------------
 
         **Chapter 1** - *Design Goals and Concepts*, outlines the basic
@@ -150,14 +114,16 @@ How this book is organized
         the new user started constructing their own packages.
 
         **Chapter 5** - *Installing, Removing, and Updating Software Packages*,
-        shows basic operation of pkg(1).
+        describes how pkg(1) works, how it uses boot environments, and how
+        to interpret its error messages.
 
         **Chapter 6** - *Specifying Dependencies*, explains the different types
         of IPS dependencies and how they can be used to construct working
-        software systems.
+        software systems, and the ways in which an administrator can constrain
+        the packages that are installed.
 
-        **Chapter 7** - *Allowing Variations*, explains how variants, facets
-        and mediated links are used to allow software publishers to
+        **Chapter 7** - *Allowing Variations*, explains how variants and facets
+        are used to allow software publishers to
         define multiple installation forms for their packages.
 
         **Chapter 8** - *Modifying Package Manifests Programmatically*, explains
@@ -171,23 +137,25 @@ How this book is organized
 
         **Chapter 10**, *Advanced Update*, deals with more complex package
         upgrade issues, and describes several features in IPS designed
-        to simplify these problems.
+        to simplify these problems, including package renaming and
+        obsoletion, mediated links, and the handling of editable files.
 
         **Chapter 11**, *Signing Packages*, explains how package signing works
-        and how developers and QA organizations can sign either new
+        and how developers and QA organisations can sign either new
         or existing, already signed packages.
 
         **Chapter 12**, *Handling Non-Global Zones*, describes how IPS handles
-        zones and discusses those cases where package developers should be
-        aware of zones.
+        zones and linked images, and discusses those cases where package
+        developers should be aware of zones.
 
-        **Chapter 13**, *How IPS Features Are Used When Packaging the Oracle
-        Solaris OS*, describes how the packages for the operating system are
+        **Chapter 13**, *How IPS Features Are Used When Packaging OmniOS*,
+        describes how the packages for the operating system are
         constructed and how the various dependency types in IPS are used to
         define working package sets.
 
         **Chapter 14**, *Republishing Packages*, describes how administrators
-        can modify existing packages if needed for local conditions.
+        can modify existing packages if needed for local conditions, and
+        how to copy and maintain package repositories.
 
         **Appendix A**: *Classifying Packages*, contains info.classification
         scheme definitions.

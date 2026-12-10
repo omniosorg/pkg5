@@ -18,6 +18,7 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 
 Appendix A
@@ -27,8 +28,10 @@ Classifying Packages
 ....................
 
 The following are defined values for the package attribute
-``info.classification`` with scheme ``org.opensolaris.category.2008``, used by
-the Package Manager GUI to display possible packages.  A typical entry
+``info.classification`` with scheme ``org.opensolaris.category.2008``.  The
+classification is shown as the category of a package by ``pkg info``, can be
+searched for with ``pkg search``, and is checked against this list by
+|pkglint|.  A typical entry
 as used in a package manifest might be::
 
     set name=info.classification value=\
@@ -45,6 +48,8 @@ Meta Packages
      - Developer Tools
      - AMP Stack
      - Office Tools
+     - Incorporations
+     - Group Packages
 
 Applications
      - Accessories

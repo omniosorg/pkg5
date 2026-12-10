@@ -1,0 +1,48 @@
+.. This file and its contents are supplied under the terms of the
+   Common Development and Distribution License ("CDDL"), version 1.0.
+   You may only use this file in accordance with the terms of version
+   1.0 of the CDDL.
+
+.. A full copy of the text of the CDDL should have accompanied this
+   source. A copy of the CDDL is also available via the Internet at
+   http://www.illumos.org/license/CDDL.
+
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
+
+.. The front page of the HTML version of the book.  The preface is included
+   from developer-guide.txt so that it is shared with the PDF version.
+
+Packaging and Delivering Software with the Image Packaging System
+=================================================================
+
+.. image:: pkg-block-logo.png
+   :alt: IPS
+
+*A developers' guide.*
+
+This version of the book was built from |release|.  It is also available as
+a `single PDF file <book.pdf>`_.
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Contents
+   :hidden:
+
+   chpt1
+   chpt2
+   chpt3
+   chpt4
+   chpt5
+   chpt6
+   chpt7
+   chpt8
+   chpt9
+   chpt10
+   chpt11
+   chpt12
+   chpt13
+   chpt14
+   appendix-a
+   appendix-b
+
+.. include:: developer-guide.inc

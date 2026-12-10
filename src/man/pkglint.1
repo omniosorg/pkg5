@@ -1,6 +1,6 @@
 .\" Copyright (c) 2007, 2019, Oracle and/or its affiliates. All rights reserved.
 .\" Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
-.Dd February 17, 2022
+.Dd December 7, 2026
 .Dt PKGLINT 1
 .Os
 .Sh NAME
@@ -114,7 +114,7 @@ Use the
 option to specify a different configuration file.
 .Pp
 During the lint run, any errors or warnings encountered are printed to
-.Dv stderr .
+.Dv stdout .
 .Sh OPTIONS
 The following options are supported:
 .Bl -tag -width Ds
@@ -296,6 +296,7 @@ The following exit values are returned:
 Command succeeded.
 .It 1
 One or more package manifests contain lint errors.
+Lint warnings do not, on their own, cause a non-zero exit status.
 .It 2
 An error occurred that is not a lint error in a manifest.
 For example, an invalid command line option might have been specified.

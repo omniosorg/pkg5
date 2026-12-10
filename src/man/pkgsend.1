@@ -1,6 +1,6 @@
 .\" Copyright (c) 2007, 2013, Oracle and/or its affiliates. All rights reserved.
 .\" Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
-.Dd February 17, 2022
+.Dd December 7, 2026
 .Dt PKGSEND 1
 .Os
 .Sh NAME
@@ -15,6 +15,7 @@
 .Pp
 .Nm
 .Ic generate
+.Op Fl u
 .Op Fl T Ar pattern
 .Op Fl \&-target Ar file
 .Ar source Ns \&...
@@ -60,6 +61,7 @@ The following subcommands are supported:
 .It Xo
 .Nm
 .Ic generate
+.Op Fl u
 .Op Fl T Ar pattern
 .Op Fl \&-target Ar file
 .Ar source
@@ -104,6 +106,17 @@ files
 .It
 Directories
 .El
+.Pp
+When the source is a directory, the owner and group of each generated action
+are set to
+.Sy root
+and
+.Sy bin
+respectively.
+If the
+.Fl u
+option is specified, the owner and group are instead taken from the files and
+directories in the source.
 .Pp
 If the base name of files in the source match the patterns specified with
 .Fl T ,

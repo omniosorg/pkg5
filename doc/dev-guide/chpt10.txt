@@ -18,6 +18,7 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 Chapter 10
 ----------
@@ -48,14 +49,14 @@ dependencies is a responsibility of the package developer.  As mentioned in
 Renaming, Merging and Splitting Packages
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Often, the desired organization of a software component changes, whether because
+Often, the desired organisation of a software component changes, whether because
 of mistakes in the original packages, changes in the product or its usage over
 time, or changes in the surrounding software environment.  Also, sometimes
 just the name of a package needs to change.  When contemplating such changes,
 thought must be given to the customer who is upgrading their system to ensure
 that unintended side effects do not occur.
 
-Three types of package reorganization are discussed in this section, in order of
+Three types of package reorganisation are discussed in this section, in order of
 increasingly complex considerations for pkg update:
 
 1. Renaming single packages
@@ -75,7 +76,8 @@ new version of the existing package with the following two actions:
 
 * A ``require`` dependency on the new package
 
-A renamed package cannot deliver contents other than depend or set actions.
+A renamed package cannot deliver contents other than ``depend``, ``set`` or
+``signature`` actions.
 
 The new package **must** ensure that it cannot be installed at the same
 time as the original package before the rename.  If both packages are
@@ -144,10 +146,13 @@ Obsoleting Packages
 
 Package obsoletion is the mechanism by which packages are emptied of
 contents and are removed from the system.  Such a package does not
-satisfy ``require`` dependencies, so an installed package with a ``require``
+satisfy ``require``, ``require-any`` or ``conditional`` dependencies, so an
+installed package with a ``require``
 dependency on a package that becomes obsolete will prevent update
 unless a newer version of the installed package is available that does
-not contain the ``require`` dependency.
+not contain the ``require`` dependency.  The other types of dependency
+(``optional``, ``incorporate``, ``exclude``, ``group`` and ``group-any``) are
+not affected when their target becomes obsolete.
 
 A package is made obsolete by publishing a new version with no content except
 for the following ``set`` action:
@@ -156,9 +161,98 @@ for the following ``set`` action:
 
     set name=pkg.obsolete value=true
 
+An obsolete package can contain only ``set`` and ``signature`` actions.
+
 A package can be made non-obsolete by publishing newer versions.
 Users who updated through the obsoletion will lose this package, while those
 who did not will not.
+
+Marking Packages as Legacy
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+It is unfriendly to remove a package that an administrator depends on without
+warning.  To warn that a package will become obsolete, mark it as *legacy*
+with the following ``set`` action::
+
+    set name=pkg.legacy value=true
+
+A legacy package still works as before.  It delivers its content and
+satisfies dependencies.  The difference is in how |pkg| shows it.  ``pkg
+list`` shows an ``l`` in the last column of the flags, and ``pkg info`` shows
+the state as, for example, ``Installed (Legacy)``.  ``pkg list`` does not have
+an option to select legacy packages, but its ``-o`` option makes the flags
+easy to test.  For example, to find the legacy packages on a system::
+
+    $ pkg list -H -o name,flags | awk '$2 ~ /l$/'
+    runtime/python-27                              i-l
+
+Withdrawing a Broken Package
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Sometimes a new version of a package turns out to be broken.  Usually we fix
+the problem and publish a newer version.  When that will take a while, the
+quickest way to get systems working is to take them back to the last good
+version.
+
+Package versions only move forwards, so this needs some help.  A system that
+has the broken version will not go back to an older one.  A system that has
+not updated yet will still pick the broken version as the latest.
+
+To solve this, a package can *supersede* newer versions of the same package.
+Publish the good content again, at its original component version, and add a
+``set`` action that names the highest version to withdraw.  For example, if
+version 2.6.4 of a package is published with::
+
+    set name=pkg.depend.supersedes value=2.6.11
+
+then all versions newer than 2.6.4, up to and including 2.6.11, are
+withdrawn.  This only affects versions from the same publisher that were
+published *before* the superseding package.  We can still publish a fixed
+2.6.11, or a 2.6.12, later.
+
+|pkg| treats a withdrawn version as follows:
+
+  * It is not installed unless that specific version is requested.  A request
+    for the latest version gets the newest one that has not been withdrawn.
+
+  * If it is installed, ``pkg update`` replaces it with the superseding
+    version, and ``pkg list -u`` shows that an update is available.
+
+  * If it cannot be replaced, ``pkg update`` keeps it and prints a warning.
+    This happens if another installed package requires that version.
+
+  * A package that the administrator has frozen is not affected.
+
+  * ``pkg list`` shows it with an ``s`` in the last column of the flags, and
+    ``pkg info`` shows its state as superseded.
+
+Removing Other Packages Along With a Package
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Dependencies say what a package needs before it can be installed.  Sometimes
+we need to say what should happen when a package is *removed*.  For example, a
+package might provide an interim fix by replacing part of another package.
+When the fix is removed, the other package should be put back as it was.
+
+*Package actuators* do this.  They are ``set`` actions with one of two names,
+and their values are package FMRIs:
+
+    pkg.additional-uninstall-on-uninstall
+        When this package is uninstalled, also uninstall the named packages,
+        if they are installed.  The FMRIs should not include a version.
+
+    pkg.additional-update-on-uninstall
+        When this package is uninstalled, update the named packages to the
+        version given.  The FMRIs should include a version.
+
+For example::
+
+    set name=pkg.additional-uninstall-on-uninstall value=pkg:/myapp/helper
+    set name=pkg.additional-update-on-uninstall value=pkg:/myapp/core@2.1
+
+Package actuators only run when the package is removed with ``pkg uninstall``
+or ``--reject``.  They do not run when the package is removed because it has
+become obsolete.  With ``-v``, the plan shows the packages that are affected.
 
 Preserving Editable Files During Package Renaming or Path Changes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -168,7 +262,7 @@ either in the file system or between packages.  IPS attempts to migrate
 editable files that move between packages (for example, as the result of a
 rename) if the file is not renamed and the path of the file has not changed.
 However, if the path changes, the following must be done for the user's
-customizations to be preserved:
+customisations to be preserved:
 
 If the ``file`` action in the old package does not contain the attribute
 ``original_name``, that attribute must be added.  Set the value to the
@@ -209,10 +303,7 @@ action that creates ``/opt/yourdata/log``:
 
     salvage-from=opt/mydata/log
 
-Any unpackaged contents of any time are migrated to the new location.
-
-The ``salvage-from`` attribute is covered later in this chapter, when
-discussing data that should be shared between boot environments.
+Any unpackaged contents of any type are migrated to the new location.
 
 Delivering Multiple Implementations of a Given Application
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -231,23 +322,24 @@ installed, each in their own package, but would like ``/usr/bin/gcc``
 to always point to our preferred version.
 
 IPS uses the concept of *mediated links* for this purpose.  A mediated link
-is a symbolic link that is controlled by the ``pkg set-mediator`` and
-``pkg unset-mediator`` commands, documented in the |pkg| man page.
+is a symbolic link or hard link that is controlled by the ``pkg set-mediator``
+and ``pkg unset-mediator`` commands, documented in the |pkg| man page.
 
-The ``link`` actions in the packages that deliver different implementations
-of that application are said to participate in a *mediation*.
+The ``link`` or ``hardlink`` actions in the packages that deliver different
+implementations of that application are said to participate in a *mediation*.
 
 .. raw:: pdf
 
     PageBreak
 
-The following attributes can be set on ``link`` actions to control how
-mediated links are delivered:
+The following attributes can be set on ``link`` and ``hardlink`` actions to
+control how mediated links are delivered:
 
      mediator
           Specifies the entry in the mediation namespace shared by all
           path names participating in a given mediation group (for example
-          ``python``).
+          ``python``).  The name can contain only letters, digits and
+          dashes.
 
           Link mediation can be performed based on ``mediator-version`` and
           ``mediator-implementation``.  All mediated links for a given path name
@@ -267,8 +359,8 @@ mediated links are delivered:
           is specified and ``mediator-implementation`` is not.  A local
           system administrator can explicitly set the version to use.  The
           value specified should generally match the version of the package
-          delivering the link (for example, ``runtime/python-26`` should use
-          ``mediator-version=2.6``), although this is not required.
+          delivering the link (for example, ``runtime/python-315`` should use
+          ``mediator-version=3.15``), although this is not required.
 
      mediator-implementation
           Specifies the implementation of the mediator for use in addition to
@@ -277,11 +369,11 @@ mediated links are delivered:
           |pkg7| if not explicitly specified by a system administrator.
 
           The value can be a string of arbitrary length composed of
-          alpha-numeric characters and spaces.  If the implementation itself can
+          letters, digits and dashes.  If the implementation itself can
           be or is versioned, then the version should be specified at the
           end of the string, after a '@' (expressed as a dot-separated
           sequence of non-negative integers).  If multiple versions of an
-          implementation exist, the default behavior is to select the
+          implementation exist, the default behaviour is to select the
           implementation with the highest version.
 
           If only one instance of an implementation-mediation link at a
@@ -313,140 +405,149 @@ mediated links are delivered:
 Here are two sample manifests that participate in a mediation for the link
 ``/usr/bin/myapp``::
 
-    set name=pkg.fmri value=pkg://test/myapp-impl-1@1.0,5.11:20111021T035233Z
+    set name=pkg.fmri value=myapp-impl-1@1.0
     file path=usr/myapp/5.8.4/bin/myapp group=sys mode=0755 owner=root
-    link path=usr/bin/myapp target=usr/myapp/5.8.4/bin/myapp mediator=myapp mediator-version=5.8.4
+    link path=usr/bin/myapp target=../myapp/5.8.4/bin/myapp mediator=myapp mediator-version=5.8.4
 
 ::
 
-    set name=pkg.fmri value=pkg://test/myapp-impl-2@1.0,5.11:20111021T035239Z
+    set name=pkg.fmri value=myapp-impl-2@1.0
     file path=usr/myapp/5.12/bin/myapp group=sys mode=0755 owner=root
-    link path=usr/bin/myapp target=usr/myapp/5.12/bin/myapp mediator=myapp mediator-version=5.12
+    link path=usr/bin/myapp target=../myapp/5.12/bin/myapp mediator=myapp mediator-version=5.12
 
 .. raw:: pdf
 
     PageBreak
 
+One package can also deliver several mediated links for the same path, each
+with a different ``mediator-version`` or ``mediator-implementation``.
+
+If the administrator has not made a choice, |pkg| makes one.  It looks first at
+``mediator-priority``, preferring ``site`` to ``vendor``, and ``vendor`` to
+none.  Then it picks the greatest ``mediator-version``.  Last, it looks at the
+``mediator-implementation``.
+
 We can install both of these packages to the same image::
 
     $ pkg list myapp-impl-1 myapp-impl-2
     NAME (PUBLISHER)                                  VERSION                    IFO
-    myapp-impl-1                                      1.0                        i--
-    myapp-impl-2                                      1.0                        i--
+    myapp-impl-1 (mypublisher)                        1.0                        im-
+    myapp-impl-2 (mypublisher)                        1.0                        im-
 
 Using the ``pkg mediator`` command, we can see the mediations in use::
 
-    $ pkg mediator
+    $ pkg mediator myapp
     MEDIATOR VER. SRC. VERSION IMPL. SRC. IMPLEMENTATION
-    myapp    local     5.12    system
-    $ ls -al usr/bin/myapp
-    lrwxrwxrwx   1 root     sys         23 Oct 21 16:58 usr/bin/myapp -> usr/myapp/5.12/bin/myapp
+    myapp    system    5.12    system
+    $ ls -l /usr/bin/myapp
+    lrwxrwxrwx   1 root     root          23 Dec  7 13:02 /usr/bin/myapp -> ../myapp/5.12/bin/myapp
+
+The ``VER. SRC.`` column shows that the system chose the version.  It picked
+the greatest one available.  ``pkg mediator -a`` lists all of the mediations
+that we could select::
+
+    $ pkg mediator -a myapp
+    MEDIATOR VER. SRC. VERSION IMPL. SRC. IMPLEMENTATION
+    myapp    system    5.12    system
+    myapp    system    5.8.4   system
 
 We can see which other packages participate in the ``myapp`` mediation using
 ``pkg search``::
 
     $ pkg search -ro path,target,mediator,mediator-version,pkg.shortfmri ::mediator:myapp
-    PATH          TARGET                    MEDIATOR MEDIATOR-VERSION PKG.SHORTFMRI
-    usr/bin/myapp usr/myapp/5.12/bin/myapp  myapp    5.12             pkg:/myapp-impl-2@1.0
-    usr/bin/myapp usr/myapp/5.8.4/bin/myapp myapp    5.8.4            pkg:/myapp-impl-1@1.0
+    PATH          TARGET                   MEDIATOR MEDIATOR-VERSION PKG.SHORTFMRI
+    usr/bin/myapp ../myapp/5.8.4/bin/myapp myapp    5.8.4            pkg:/myapp-impl-1@1.0
+    usr/bin/myapp ../myapp/5.12/bin/myapp  myapp    5.12             pkg:/myapp-impl-2@1.0
 
 We can also change the mediation as desired::
 
     # pkg set-mediator -V 5.8.4 myapp
-                Packages to update:  2
+                Packages to change:  1
                Mediators to change:  1
            Create boot environment: No
     Create backup boot environment: No
 
-
     PHASE                                          ITEMS
-    Indexing Packages                                2/2
-    PHASE                                        ACTIONS
-    Update Phase                                     1/1
+    Updating modified actions                        1/1
+    Updating package state database                 Done
+    Updating package cache                           0/0
+    Updating image state                            Done
+    Updating search index                            1/1
+    Updating package cache                           2/2
 
-    PHASE                                          ITEMS
-    Image State Update Phase                         2/2
-    Reading Existing Index                           8/8
-    Indexing Packages                                2/2
+    # ls -l /usr/bin/myapp
+    lrwxrwxrwx   1 root     root          24 Dec  7 13:02 /usr/bin/myapp -> ../myapp/5.8.4/bin/myapp
+    # pkg mediator myapp
+    MEDIATOR VER. SRC. VERSION IMPL. SRC. IMPLEMENTATION
+    myapp    local     5.8.4   system
 
-    # ls -al usr/bin/myapp
-    lrwxrwxrwx   1 root     sys         24 Oct 21 17:02 usr/bin/myapp -> usr/myapp/5.8.4/bin/myapp
+The source of the version is now ``local``, because the administrator set it.
 
+Be careful when a package operation removes the target of a mediated link
+that the administrator selected.  If the operation does not also deliver a
+replacement for the link, |pkg| completes the operation and then reports an
+error listing the affected mediators.  If |pkg| was working in a new boot
+environment, it does not activate it.  This gives the administrator the chance
+to fix the mediation first.
 
-Delivering Directories To Be Shared Across Boot Environments
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Changing How Editable Files Are Delivered
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-In general, IPS doesn't support delivery of packaged contents to datasets that
-span boot environments (BEs).  This is because such shared contents, if updated in
-one boot environment, might not meet the definitions for other boot environments.
-For example, we could foresee a case where a ``pkg verify`` of packaged content
-that was delivered with different attributes by packages in two separate boot
-environments, yet shared between them, would result in in errors.
+Some values of the ``preserve`` attribute, described in *Chapter 3*, are there
+to solve particular update problems.
 
-However, some of the unpackaged files (the files stored in the file system that
-were not delivered by any IPS package) found in a boot environment must be shared
-across boot environments to preserve normal system operation in the
-face of multiple boot environments.
+No Longer Delivering a File
+```````````````````````````
 
-Some examples include ``/var/mail``, ``/var/log`` and the like.  Customers are
-likely to place such data on separate datasets as well, or on remote file
-servers. However, creating per-directory datasets would mean that many datasets
-would be created per zone, which is not desirable.
+If a new version of a package stops delivering an editable file, the file is
+removed on update, even if it had been modified.  (A modified file is saved to
+``/var/pkg/lost+found`` only when the package is uninstalled.)
 
-The goal can be achieved using a shared dataset, mounted into the BE during boot,
-with symbolic links from locations inside the BE pointing into that dataset.
-Inside the BE, applications deliver primordial directory structure to a *.migrate*
-staging directory.
+To leave the file in place instead, keep delivering the action in the new
+version of the package, with ``preserve=abandon``::
 
-As noted above, no packaged file content should be shared between boot
-environments, furthermore, it is not possible or desirable to share any
-file system objects other than files.
+    file path=etc/myapp/local.conf owner=root group=sys mode=0644 \
+        preserve=abandon
 
-Update is supported from older versions of a package that did not share
-content. Use a ``salvage-from`` attribute as discussed in
-`Moving Unpackaged Contents on Directory Removal or Rename`_ and shown in
-the example below.
+Where the file exists, |pkg| leaves it alone from then on.  On new
+installations, |pkg| does not create it.
 
-The package should no longer deliver the old directory.
+Delivering a File Only Once
+```````````````````````````
 
-During boot, a script can be run as part of an SMF method script to move file
-content from the *.migrate* directory into the shared dataset.  This script is
-responsible for recreating the directory structure that it finds under the
-*.migrate* directory in the boot environment, and moving file contents from the
-*.migrate* directory to the shared dataset.
+Some files are just a starting point.  We want the package to create the file
+if it is missing on first install, not replace it later, and leave it behind
+when the package is removed.  Use ``preserve=install-only`` for these::
 
-For example, for a package that previously delivered the action::
+    file path=etc/myapp/site.conf owner=root group=sys mode=0644 \
+        preserve=install-only
 
-    dir path=opt/myapplication/logs owner=daemon group=daemon mode=0755
+Supporting Downgrade
+````````````````````
 
-we first create a dataset ``rpool/OPTSHARE`` (which can be used by other shared
-content from ``/opt``)  This dataset creation could alternatively be done by the
-SMF method script during boot::
+``pkg update`` can move a package to an older version, for example
+``pkg update myapp@1.0``.  By default, a configuration file that the
+administrator has edited is kept across a downgrade, as it is across an
+update.
 
-    # zfs create rpool/OPTSHARE
-    # zfs set mountpoint=/opt/share rpool/OPTSHARE
+This is a problem if the older software cannot read a file written for the
+newer version.  To handle this, add a ``preserve-version`` attribute to the
+action, and increase its value when the format of the file changes
+incompatibly.  On a downgrade to a version with a lower ``preserve-version``,
+|pkg| renames the edited file with the extension ``.update`` and installs the
+file from the older package.
 
-A package can then deliver a symbolic link from their previously packaged
-directory to an as-yet nonexistent target beneath ``/opt/share``::
+Cleaning Up Unpackaged Content
+``````````````````````````````
 
-    link path=opt/myapplication/logs target=../../opt/share/myapplication/logs
+Software often creates files at run time that the package does not deliver,
+such as caches.  Sometimes these need to be removed, for example when
+preparing a system image for cloning.  A script could do this, but it would
+need to know the layout of each package.  Instead, add a ``revert-tag``
+attribute to the ``dir`` action that contains the files::
 
-Packages can now deliver the directory into this *.migrate* area::
+    dir path=var/cache/myapp owner=root group=bin mode=0755 \
+        revert-tag=cache-clean=*
 
-    dir path=opt/.migrate/myapplication/logs owner=daemon group=daemon \
-        mode=0755 reboot-needed=true salvage-from=/opt/myapplication/logs
-
-We use the ``salvage-from`` attribute to move files from the old location into
-the *.migrate* directory.
-
-We require a ``reboot-needed`` actuator for these directory entries in order to
-properly support updates of |Immutable Zones| mentioned in *Chapter 1*, which
-boot as far as the ``svc:/milestone/self-assembly-complete:default`` milestone
-in read/write mode if self-assembly is required, before rebooting read-only.
-See the discussion of ``file-mac-profile`` in the |zonecfg| manual page for more
-on |Immutable Zones|.
-
-Our SMF service, on reboot, will then move any salvaged directory content into
-the shared dataset, and the symbolic links from ``/opt/myapplication`` point
-into that shared dataset.
-
+Now ``pkg revert --tagged cache-clean`` removes the unpackaged content of
+``/var/cache/myapp``.  It also reverts any files that have the same tag.

@@ -18,6 +18,7 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 Chapter 12
 ----------
@@ -27,6 +28,136 @@ Handling Non-Global Zones
 
 This chapter describes how IPS handles zones and discusses those cases where
 package developers should be aware of zones.
+
+Zones and Images
+~~~~~~~~~~~~~~~~
+
+A zone that runs the same operating system as the global zone has an IPS
+image of its own.  In that image, the ``variant.opensolaris.zone`` variant is
+set to ``nonglobal``.  How the image relates to the image of the global zone
+depends on the *brand* of the zone.  IPS on OmniOS delivers these brands:
+
+    =========  ===========  =========  ========================================
+    Brand      IPS image    Linked     Notes
+    =========  ===========  =========  ========================================
+    ipkg       yes          no         An independent image.  Packages in the
+                                       zone are managed entirely from within
+                                       the zone.
+    lipkg      yes          yes        As ``ipkg``, but the image is a linked
+                                       child of the global zone.
+    sparse     yes          yes        A linked child which also mounts
+                                       ``/usr``, ``/lib`` and ``/sbin``
+                                       read-only from the global zone.
+    pkgsrc     yes          yes        A ``sparse`` zone that is additionally
+                                       set up to use the pkgsrc packaging
+                                       system in ``/opt/local``.
+    illumos    no           no         Runs an independent illumos
+                                       distribution.
+    lx         no           no         Runs a Linux user environment.
+    bhyve      no           no         Runs a virtual machine under the bhyve
+                                       hypervisor.
+    kvm        no           no         Runs a virtual machine under the KVM
+                                       hypervisor.
+    emu        no           no         Runs an emulated virtual machine.
+    =========  ===========  =========  ========================================
+
+Each brand has a manual page in section 7, for example ``lipkg(7)``.  We are
+only interested in the first four brands here.  The others do not contain an
+IPS image that is related to the global zone.
+
+Linked Images
+`````````````
+
+A *linked image* is an image that has a parent image.  The image of an
+``lipkg``, ``sparse`` or ``pkgsrc`` zone is a linked child of the global zone
+image.  IPS maintains three things for a linked child image:
+
+  * ``parent`` dependencies in the child's packages are checked against the
+    packages installed in the parent.  This keeps software in the zone that
+    depends on the kernel at the same version as the kernel.
+
+  * The publishers in the child must be consistent with those in the parent.
+    Each publisher enabled in the parent must also be enabled in the child,
+    in the same order and with the same *sticky* setting.  The child can have
+    more publishers, if they are ranked after the parent's.
+
+  * Some facets are inherited from the parent.  See *Chapter 7*.
+
+When a package operation runs in the global zone, |pkg| checks each linked
+zone.  If needed, it makes the smallest set of changes that keeps the zone
+*in sync* with the global zone, so that all ``parent`` dependencies in the
+zone are still satisfied.  This is part of the same operation.  If a zone
+cannot be brought into sync, the operation fails before it changes anything.
+
+That is all that happens by default.  ``pkg update`` in the global zone does
+not update packages in the zone that have no ``parent`` dependency.  To run
+the same operation in the zones, use the ``-r`` option::
+
+    # pkg update -r
+
+``-r`` is available for ``pkg install``, ``pkg uninstall``, ``pkg update``,
+``pkg autoremove``, ``pkg change-facet``, ``pkg change-variant``,
+``pkg apply-hot-fix`` and ``pkg set-publisher``.  Use ``-z`` *zone* to select
+particular zones, or ``-Z`` *zone* to skip them.  For most of these
+subcommands, ``-C`` sets how many zones are operated on at once.  If the
+``default-recurse`` image property is ``True`` in the global zone,
+``pkg update`` and some other subcommands behave as if ``-r`` was given, and
+``-R`` turns that off.  See the |pkg| man page for details.
+
+You can also run |pkg| inside a linked zone.  It will not make a change that
+takes the zone out of sync with the global zone.
+
+The image of an ``ipkg`` zone is not linked, so this does not apply.
+``parent`` dependencies are ignored there.  The zone is updated separately,
+by running |pkg| in the zone, or by detaching the zone and attaching it again
+with ``zoneadm attach -u``.  See ``ipkg(7)``.
+
+Publishers in Zones
+```````````````````
+
+When a zone is installed, the publisher configuration of the global zone is
+copied into it, unless a different publisher is given with the ``-P`` option
+to ``zoneadm install``.  After that, the zone has its own configuration.  The
+zone must be able to contact its package repositories directly.  On Oracle
+Solaris, the *system repository* and zone proxy services give zones access to
+repositories through the global zone.  IPS on OmniOS does not provide these.
+
+If you add a publisher to the global zone later, add it to the linked zones
+too, to keep them consistent.  The easiest way is to do both at once::
+
+    # pkg set-publisher -r -g https://pkg.example.com/myrepo/ mypublisher
+
+If a publisher only provides packages for the global zone, you can set its
+``nochild`` property instead.  Then the zones do not need it::
+
+    # pkg set-publisher --set-property nochild=True mypublisher
+
+Linked images also affect the ``-g`` option to ``pkg install`` and related
+subcommands.  This option uses a repository or package archive without
+configuring it.  It cannot be used in a global zone that has linked zones,
+because the zones would not be able to find the packages.  Configure the
+publisher with ``pkg set-publisher`` instead.
+
+Sparse Zones
+````````````
+
+In a ``sparse`` or ``pkgsrc`` zone, ``/usr``, ``/lib`` and ``/sbin`` are not
+part of the zone.  They are mounted read-only from the global zone.  The image
+in the zone has ``variant.opensolaris.imagetype`` set to ``partial``.  Its
+``exclude-patterns`` image property stops |pkg| from installing files under
+those directories.  The exceptions are ``/lib/svc`` and ``/usr/lib/fm``, which
+are not shared.
+
+When a package is installed in a sparse zone, |pkg| skips the actions that
+deliver to the shared directories.  It installs the rest of the package,
+typically the content in ``/etc`` and ``/var``, as normal.
+
+This works because the package in the global zone delivers the content in
+``/usr``.  For packages with a ``parent`` dependency on themselves, the
+version there is the same.  But if a package is installed in a sparse zone and
+not in the global zone, its files in the shared directories will be missing.
+By default |pkg| prints a warning when this happens.  The ``exclude-policy``
+image property controls this.
 
 
 Packaging Considerations For Non-Global Zones
@@ -46,22 +177,30 @@ Does The Package Cross the Global, Non-Global Zone boundary?
 
 If a package delivers both kernel and userland functionality, and both sides
 of that interface must be updated accordingly, then the package must be updated
-in any zones that contain that package whenever the package in the non-global
+in any zones that contain that package whenever the package in the global
 zone gets updated.
 
 This can be done using a ``parent`` dependency in the package being developed.
 If a single package delivers both sides of the interface, then a ``parent``
 dependency on ``feature/package/dependency/self`` will ensure that the global
-zone and the non-global zones contain the same version of the package,
-preventing version skew across the interface.
+zone and the non-global zones contain exactly the same version of the package,
+preventing version skew across the interface::
+
+    depend type=parent fmri=feature/package/dependency/self \
+        variant.opensolaris.zone=nonglobal
 
 The dependency will also ensure that if the package is in a non-global zone,
 then it is also present in the global zone.
 
 If the interface spans multiple packages, then the package containing the
 non-global zone side of the interface must contain a ``parent`` dependency on
-the package which delivers the global zone side of the interface.  The
-``parent`` dependency is also discussed in *Chapter 6*.
+the package which delivers the global zone side of the interface.  The global
+zone must then have that package installed, at the version in the dependency
+or later.  The ``parent`` dependency is also discussed in *Chapter 6*.
+
+Remember that ``parent`` dependencies only work in zones that are linked to
+the global zone.  In an ``ipkg`` zone, the administrator has to keep the zone
+up to date.
 
 
 How Much of a Package Should Be Installed in a Non-Global Zone?
@@ -93,7 +232,7 @@ non-global zone, then take the following steps:
   1. Use the following ``set`` action to state that the package can be installed
      in both global and non-global zones:
      ::
-     
+
        set name=variant.opensolaris.zone value=global value=nonglobal
 
   2. Identify the actions that are only relevant in either the global or
@@ -102,11 +241,17 @@ non-global zone, then take the following steps:
      non-global zones should have the attribute
      ``variant.opensolaris.zone=nonglobal``.
 
+If the package delivers content into ``/usr``, ``/lib`` or ``/sbin`` and also
+elsewhere, think about how it behaves in a sparse zone.  Tag content or
+dependencies that make no sense there with
+``variant.opensolaris.imagetype=full``.
+
 If a package has a ``parent`` dependency or has pieces which are different in
 global and non-global zones, it's important to test that the package works as
 expected in the non-global zone as well as the global zone.  If the package has
-a ``parent`` dependency on itself, then the global zone should configure the
-repository which delivers the package as one of its origins.  The package should
+a ``parent`` dependency on itself, then the publisher which delivers the
+package must be configured in both the global zone and the non-global zone.
+The package should
 be installed in the global zone first, and then in the non-global zone for
 testing.
 
@@ -117,24 +262,48 @@ Troubleshooting Zones
 Occasionally problems might be encountered when trying to install the package in
 the non-global zone.
 
-Typically the first steps to take to attack the problem are to ensure that the
-following services are online in the global zone:
+First find the brand of the zone with ``zoneadm list -cv``.  The brand
+determines if the zone is linked to the global zone.  For a linked zone, the
+following subcommands show its state from the global zone.  They are not in
+the |pkg| man page and their output might change, so use them for diagnosis
+and not in scripts::
 
-  * ``svc:/application/pkg/zones-proxyd:default``
-  * ``svc:/application/pkg/system-repository:default``
+    # pkg list-linked
+    NAME            RELATIONSHIP    PATH
+    -               self            /
+    zone:myzone     child           /zones/myzone/root/
+    # pkg audit-linked -a
+    NAME            STATUS
+    zone:myzone     synced
 
-and that the following service is online in the non-global zone:
+A ``diverged`` zone has packages that do not satisfy their ``parent``
+dependencies.  ``pkg sync-linked -l zone:myzone`` brings it back into sync.
 
-  * ``svc:/application/pkg/zones-proxy-client:default``
+Here are some of the messages that you might see, and what they mean:
 
-These three services provide publisher configuration to the non-global zone and
-a communication channel that the non-global zone can use to make requests to the
-repositories assigned to the system publishers served from the global zone.
+``Package ... is not installed in global zone.``
+    The package has a ``parent`` dependency, and the package that it names is
+    not installed in the global zone.  Install it there first.
 
-Remember that you won't be able to update the package in the non-global zone,
-since it has a ``parent`` dependency on itself.  Initiating the update from the
-global zone and allowing the linked image code in |pkg| to update the non-global
-zone is the right solution.
+``Global zone has a newer version: ...`` or ``Global zone has an older version of package: ...``
+    The version in the global zone does not satisfy a ``parent`` dependency
+    in the package.  If the dependency is on
+    ``feature/package/dependency/self``, the zone can only install the same
+    version as the global zone.
+
+``Package in global zone is from a different publisher: ...``
+    The package must come from the same publisher in both zones.
+
+``Invalid child image publisher configuration.``
+    The publishers in the zone are not consistent with those in the global
+    zone.  See `Publishers in Zones`_.
+
+``The proposed operation on this parent image can not be performed because temporary origins were specified``
+    The ``-g`` option was used in a global zone that has linked zones.
+
+Remember that you won't be able to update a package in a linked non-global
+zone on its own if it has a ``parent`` dependency on itself.  Update the
+package in the global zone, and let |pkg| update the non-global zone.
 
 Once the package is installed in the non-global zone, testing its functionality
 can begin.
@@ -142,15 +311,9 @@ can begin.
 If the package does not have a ``parent`` dependency on itself, then it's not
 necessary to configure the publisher in the global zone nor install the package
 there.  Further, updating the package in the global zone will not update it in
-the non-global zone, causing potentially unexpected results when testing the
-older non-global zone package.
+the non-global zone unless the ``-r`` option is used, causing potentially
+unexpected results when testing the older non-global zone package.
 
 The simplest solution in this situation is to make the publisher available to
 the non-global zone and install and update the package from within the zone.
-
-If the zone cannot access the publisher's repositories, then configuring the
-publisher in the global zone will allow the ``zones-proxy-client`` and
-``system-repository`` services to proxy access to the publisher for the
-non-global zone.  In that case, it's still best to install and update
-the package in the non-global zone.
 

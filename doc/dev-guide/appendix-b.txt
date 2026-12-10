@@ -18,6 +18,7 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 
 Appendix B
@@ -57,11 +58,12 @@ Generate a Package Manifest
 
 ``pkgsend generate`` has support for scanning several different sources in
 order to generate manifests.  In *Chapter 4*, we used a simple directory as the
-source.  The |pkgsend| utility can also read SVR4 packages, consulting the
+source.  The |pkgsend| utility can also read SVR4 packages, in either
+file system or datastream format, consulting the
 |pkgmap| file in that package, rather than the directory inside the package that
 contains the files delivered.
 
-While scanning the ``prototype`` file, |pkgsend| also looks for entries that could
+While scanning the |pkgmap| file, |pkgsend| also looks for entries that could
 cause problems when converting the package to IPS.  The |pkgsend| utility
 reports those problems and prints the generated manifest.
 
@@ -161,13 +163,18 @@ This is the ``postinstall`` script in the package::
    #!/usr/bin/sh
    catman -M /opt/mysoftware/man
 
-Its effects can easily be replaced by using a ``restart_fmri`` *actuator*
-pointing to an existing SMF service, ``svc:/application/man-index:default`` as
-described in *Chapter 4*.  Also, see *Chapter 9* for further discussion of
-actuators.
+On a modern system, ``man`` does not need this for pages outside the standard
+directories, so we can drop the script.  If the pages were delivered to
+``/usr/share/man``, we would get the same effect with a ``restart_fmri``
+*actuator* pointing to an existing SMF service,
+``svc:/system/update-man-index:default``, as described in *Chapter 4*.  Also,
+see *Chapter 9* for further discussion of actuators.
 
 ``pkgsend generate`` will also check for the presence of class-action scripts
 and will produce error messages indicating which scripts should be examined.
+The standard classes ``preserve``, ``renameold`` and ``renamenew``, and files
+of type ``e`` (editable) and ``v`` (volatile), do not need scripts.  They are
+converted to ``file`` actions with the matching ``preserve`` attribute.
 
 It is impossible to give examples for every package scripting scenario that a
 developer can encounter when converting SVR4 packages to IPS packages.  In IPS,
@@ -201,38 +208,37 @@ install the version of ``mypkg`` that has been generated so far, an error will
 occur::
 
     # pkg install mypkg
-    Creating Plan /
     pkg install: The requested change to the system attempts to install multiple actions
     for dir 'opt' with conflicting attributes:
 
         1 package delivers 'dir group=bin mode=0755 owner=root path=opt':
-            pkg://mypublisher/mypkg@1.0,5.11-0:20111017T020042Z
-        3 packages deliver 'dir group=sys mode=0755 owner=root path=opt':
-            pkg://solaris/developer/build/onbld@0.5.11,5.11-0.175.0.0.0.1.0:20111012T010101Z
-            pkg://solaris/system/core-os@0.5.11,5.11-0.175.0.0.0.1.0:20111012T023456Z
+            pkg://mypublisher/mypkg@1.0,5.11-0:20261207T130457Z
+        1 package delivers 'dir group=sys mode=0755 owner=root path=opt':
+            pkg://omnios/SUNWcs@0.5.11,5.11-151061.0:20261202T204056Z
 
-    These packages may not be installed together.  Any non-conflicting set may
-    be, or the packages must be corrected before they can be installed.
+    These packages cannot be installed together. Any non-conflicting subset
+    of the above packages can be installed.
 
-To catch the error before publishing the package, rather than at install-time,
-|pkglint| can be used with a reference repository::
+The fix is the one that we used in *Chapter 4*: drop the ``dir`` action for
+``/opt`` from the manifest.
 
-    $ pkglint -c ./cache -r file:///scratch/solaris-repo ./mypkg.mf.res
+With a reference repository, |pkglint| can catch many errors of this kind
+before the package is published.  For example, this is what it reports for a
+package that delivers ``/usr/share/doc`` with a different group to other
+packages::
+
+    $ pkglint -c ./cache -r https://pkg.omnios.org/bloody/core/ ./mypkg.mf.res
     Lint engine setup...
-
-    PHASE                                          ITEMS
-    4                                          4292/4292
     Starting lint run...
+    ERROR pkglint.dupaction007        dir action for usr/share/doc is
+        reference-counted but has different attributes across 6 duplicates:
+        group: bin -> mypkg group: other -> developer/build/automake
+        developer/parser/bison developer/pkg-config security/sudo shell/bash
 
-    WARNING opensolaris.manifest001.1 Missing attribute 'org.opensolaris.consolidation' in pkg:/mypkg@1.0,5.11
-    ERROR pkglint.dupaction007        path opt is reference-counted but has different attributes across 5
-    duplicates: group: bin -> mypkg group: sys -> developer/build/onbld system/core-os system/ldoms/ldomsmanager
-
-In particular, notice the error message it produces about /opt having incorrect
-attributes.  The extra ``ldomsmanager`` package that |pkglint|
-reports was in the reference package repository, but was not installed on the
-test system, so it did not show up in the errors reported previously by
-``pkg install``.
+|pkglint| lists all of the packages in the reference repository that deliver
+the directory, installed or not.  It does not catch all such problems.  At the
+time of writing it does not report the problem with ``/opt`` shown above.
+Always test that a converted package can be installed.
 
 Other Considerations
 ~~~~~~~~~~~~~~~~~~~~
@@ -259,5 +265,5 @@ detect potential errors when files from a different packaging system conflict.
 
 With these pitfalls in mind, and given the comprehensive package development
 tool chain in IPS, developing IPS packages instead of SVR4 packages is
-recommended for Oracle Solaris 11.
+recommended.
 

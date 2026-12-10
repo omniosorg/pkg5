@@ -18,6 +18,7 @@
 .. CDDL HEADER END
 
 .. Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+.. Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 Chapter 1
 ---------
@@ -30,29 +31,31 @@ some of the implications of those  choices.
 
 IPS is designed to eliminate some long-standing issues with previous
 software distribution, installation and maintenance mechanisms
-that have caused significant problems for Oracle Solaris customers,
-developers/maintainers and ISVs.
+that have caused significant problems for users,
+developers/maintainers and software vendors.  It was created for Oracle
+Solaris 11, and is the packaging system used by OmniOS and other illumos
+distributions.
 
-Principle IPS design concepts and goals include:
+Principal IPS design concepts and goals include:
 
-* Minimize planned downtime by making software update possible
+* Minimise planned downtime by making software update possible
   while machines are in production.
 
-* Minimize unplanned downtime by supporting quick reboot to
+* Minimise unplanned downtime by supporting quick reboot to
   known working software configurations.
 
 * Automate, as much as possible, the installation of new software or
   updates to existing software.
 
-* Resolve the difficulties with ever-increasing software size and 
+* Resolve the difficulties with ever-increasing software size and
   limited distribution media space.
 
 * Ensure that it is possible to determine whether or not a package is
   correctly installed as defined by the author (publisher) of the
   package; such a check should not be spoofable.
 
-* Incorporate mechanisms to allow for the easy virtualization of Oracle Solaris
-  at a variety of levels - and zones in particular.
+* Incorporate mechanisms to allow for the easy virtualisation of the operating
+  system at a variety of levels - and zones in particular.
 
 * Reduce the effort required to generate patches/upgrades for existing
   systems.
@@ -68,7 +71,7 @@ These goals led fairly directly to the following ideas:
 
   This means that:
 
-       * Oracle Solaris 11 requires ZFS as the root file system; zone
+       * ZFS is required as the root file system; zone
          file systems need to be on ZFS as well.
 
        * Users can create as many boot environments as desired.
@@ -79,9 +82,9 @@ These goals led fairly directly to the following ideas:
 	 version of the OS.
 
 * Eliminate duplicated mechanisms and code used to install, patch
-  and update Oracle Solaris.
+  and update the operating system.
 
-  This results in several significant changes to the way Oracle Solaris
+  This results in several significant changes to the way the operating system
   is maintained.  In particular:
 
        * All OS software updates and patching are done directly with
@@ -124,7 +127,7 @@ These goals led fairly directly to the following ideas:
 * The desire to enable multiple (possibly competing) software
   publishers led us to driving all the packaging metadata into the
   packages themselves, so no master database of all packages,
-  dependencies, etc. exists.  A catalog of available packages from a
+  dependencies, etc. exists.  A catalogue of available packages from a
   software publisher is part of the repository for performance
   reasons, but it can be regenerated from the data contained in the
   packages at will.
@@ -160,17 +163,17 @@ Several idioms are employed to facilitate software self-assembly:
       delivers a single software object - either a file system object, such as a
       *file*, *directory* or *link*, or a more complex software construct, such
       as a *user*, *group* or *driver*.   These more complex action types,
-      previously handled by SVR4 class action scripts in older Oracle Solaris
-      releases no longer require scripting.
+      previously handled by SVR4 class action scripts, no longer require
+      scripting.
 
       Actions, grouped together into *packages*, can be installed, updated and
       removed from both live images as well as offline images.
 
       While IPS allows for the set of known action types to be extended in the
       packaging system, during development we have found that the action types
-      delivered at present are sufficient for all packaged software in
-      Oracle Solaris. It is not expected that package developers will need to
-      create new action types.
+      delivered at present are sufficient for all of the software that makes
+      up the operating system. It is not expected that package developers will
+      need to create new action types.
 
       Actions are discussed in more detail in *Chapter 3*.
 
@@ -187,10 +190,10 @@ Several idioms are employed to facilitate software self-assembly:
       complete configuration file before reading it.
 
       A good example of this is the ``/etc/user_attr`` configuration file, used
-      by Oracle Solaris to configure extended attributes for roles and users on
+      to configure extended attributes for roles and users on
       the system.
 
-      This file is now used for local changes only, and Oracle Solaris has been
+      This file is now used for local changes only, and the system has been
       modified to read its complete configuration from the separate files
       delivered into the directory ``/etc/user_attr.d``.  Multiple packages
       deliver fragments of the complete configuration, with no additional
@@ -222,21 +225,12 @@ Several idioms are employed to facilitate software self-assembly:
       ensure that each service only runs when all of its dependencies have been
       met.
 
-      Oracle Solaris includes an SMF milestone,
-      ``svc:/milestone/self-assembly-complete:default``, upon which can any
-      service can add itself as a dependency.  The intention is that once the
-      booting operating system has reached this milestone, all self-assembly
-      operations have completed.
+      These services run when the system boots, as well as when an actuator
+      triggers them.  So self-assembly also happens after an image has been
+      modified while it was not running.  An example is booting into a new
+      boot environment after an update.
 
-      Oracle Solaris supports a special type of zone called an |Immutable Zone|,
-      where the zone can be configured to have restricted write-access to
-      portions of it's file system (see the discussion of ``file-mac-profile``
-      in the |zonecfg| manual page)
-
-      In these types of zones, to complete self-assembly, they are first booted
-      read/write as far as the ``self-assembly-complete`` SMF milestone, after
-      which they are automatically booted to the required ``file-mac-profile``
-      setting.
+      Self-assembly is discussed further in *Chapter 9*.
 
 Designing Your Package
 ......................
@@ -246,23 +240,24 @@ Many of the good packaging criteria present trade-offs among themselves. It
 will often be difficult to satisfy all requirements equally. These criteria are
 presented in order of importance; however, this sequence is meant to serve as a
 flexible guide depending on the circumstances. Although each of these criteria
-is important, it is up to you to optimize these requirements to
+is important, it is up to you to optimise these requirements to
 produce a good set of packages.
 
 Naming Your Package
 ~~~~~~~~~~~~~~~~~~~
 
-Oracle Solaris uses a hierarchical naming strategy for IPS packages.  Wherever
+The operating system uses a hierarchical naming strategy for IPS packages,
+with names such as ``system/library`` and ``developer/gcc14``.  Wherever
 possible, design your package names to fit into the same scheme. Try to keep the
 last part of your package name reasonably unique such that ``pkg install
 <name>`` doesn't report conflicts.
 
-Optimize for Client-Server Configurations
+Optimise for Client-Server Configurations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 You should consider the various patterns of software use (client and
 server) when laying out packages. Good packaging design divides the
-affected files to optimize installation of each configuration
+affected files to optimise installation of each configuration
 type. For example, for a network protocol implementation, it should be
 possible to install the client without necessarily installing the
 server.  Note that if client and server share implementation
@@ -275,14 +270,14 @@ Packages should be self-contained and distinctly identified with a set of
 functionality. For example, a package containing ZFS should contain all ZFS
 utilities and be limited to only ZFS binaries.
 
-Packages should be organized from a customer's point of view into functional
+Packages should be organised from a customer's point of view into functional
 units.
 
-Package Along License or Royalty Boundaries
+Package Along Licence or Royalty Boundaries
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Put code that requires royalty payments due to contractual agreements or
-that has distinct software license terms in a dedicated package or group
+that has distinct software licence terms in a dedicated package or group
 of packages. Do not disperse the code into more packages than
 necessary.
 
@@ -307,3 +302,27 @@ always installed together should be combined.  Since IPS downloads only
 changed files on update, even large packages update quickly if change is
 limited.
 
+About This Implementation
+.........................
+
+The examples in this guide were written for OmniOS.  Where IPS on OmniOS
+behaves differently from other distributions, we describe what OmniOS does.
+The main differences from the IPS delivered with Oracle Solaris are:
+
+  * OmniOS has its own set of zone brands.  It does not include the *system
+    repository*, which Oracle Solaris uses to share the publisher
+    configuration of the global zone with non-global zones.  See
+    *Chapter 12*.
+
+  * Some |pkg| subcommands and image properties are only on OmniOS, such as
+    ``pkg apply-hot-fix``, ``pkg autoremove`` and the ``auto-be-name``
+    property.  See *Chapter 5*.
+
+  * There is no graphical Package Manager or Update Manager.
+
+  * The supported architectures are ``i386`` (which includes 64-bit x86) and
+    ``aarch64``.
+
+The IPS tools are written in Python and delivered by the package
+``package/pkg``.  All of the commands in this guide have manual pages, which
+list all of their options.

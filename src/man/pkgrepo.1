@@ -2,7 +2,7 @@
 .\" Copyright (c) 2007, 2015, Oracle and/or its affiliates. All rights reserved.
 .\" Copyright (c) 2015, OmniTI Computer Consulting, Inc. All rights reserved.
 .\" Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
-.Dd November 29, 2021
+.Dd December 7, 2026
 .Dt PKGREPO 1
 .Os
 .Sh NAME
@@ -80,7 +80,10 @@
 .Ar section/property Ns Cm \&= Ns Cm \&( Ns Oo value Oc Ns Cm \&) No \&...
 .\" verify
 .Nm Cm verify
+.Op Fl d
 .Oo Fl p Ar publisher Oc Ns \&...
+.Oo Fl i Ar ignored_dep_file Oc Ns \&...
+.Oo Fl \&-disable Ar verification Oc Ns \&...
 .Fl s Ar repo_uri_or_path
 .\" fix
 .Nm Cm fix
@@ -638,7 +641,10 @@ subcommand, are reserved for internal use and should not be set.
 .Pp
 .\" verify
 .Nm Cm verify
+.Op Fl d
 .Oo Fl p Ar publisher Oc Ns \&...
+.Oo Fl i Ar ignored_dep_file Oc Ns \&...
+.Oo Fl \&-disable Ar verification Oc Ns \&...
 .Fl s Ar repo_uri_or_path
 .Bd -ragged -offset Ds
 Verify that the following attributes of the package repository contents are
@@ -669,6 +675,19 @@ values of the
 and
 .Cm repository/check-certificate-revocation
 properties.
+.It
+Package dependencies
+.Pp
+Each dependency of a package, other than those of type
+.Sy exclude
+and
+.Sy parent ,
+must be able to be satisfied by a package in the repository.
+By default, missing
+.Sy optional
+dependencies are not reported, and neither are dependencies which have an
+.Sy ignore-check
+attribute.
 .El
 .Pp
 Errors are emitted to stdout.
@@ -676,6 +695,25 @@ The command exits with a non-zero return code if any errors are emitted.
 .Pp
 This subcommand can be used only with version 4 file system based repositories.
 .Bl -tag -width Ar
+.It Fl d
+Check all dependencies, including
+.Sy optional
+dependencies and those which would otherwise be ignored.
+.It Fl i Ar ignored_dep_file
+Do not report missing dependencies which are listed in the given file.
+Each line of the file names a package and a package that it depends on,
+in the form
+.Sy pkg= Ns Ar name Sy depend= Ns Ar name ,
+optionally followed by
+.Sy min_ver= Ns Ar version
+and
+.Sy max_ver= Ns Ar version
+to restrict the entry to a range of versions of the first package.
+This option can be specified multiple times.
+.It Fl \&-disable Ar verification
+Do not perform the named verification.
+The only verification that can be disabled is
+.Sy dependency .
 .It Fl p Ar publisher
 Perform the operation only for the given publisher.
 If not provided, or if the special value

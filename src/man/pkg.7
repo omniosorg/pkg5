@@ -2,7 +2,7 @@
 .\" Copyright (c) 2009, 2024, Oracle and/or its affiliates. All rights reserved.
 .\" Copyright (c) 2012, OmniTI Computer Consulting, Inc. All rights reserved.
 .\" Copyright 2024 OmniOS Community Edition (OmniOSce) Association.
-.Dd November 27, 2026
+.Dd December 7, 2026
 .Dt PKG 7
 .Os
 .Sh NAME
@@ -133,6 +133,7 @@ because the component versions are equal but
 .Sy 3
 is greater than
 .Sy 1 .
+The build version is the exception; it is not used when comparing versions.
 .Ss Abbreviated forms
 Many parts of the system, when appropriate, abridge FMRIs when displaying
 them, and accept input in shorter forms to reduce the volume of
@@ -318,6 +319,19 @@ and the file from the downgraded package is installed.
 .Bl -bullet -offset indent
 .It
 The file exists in the image.
+.It
+The value of the
+.Sy preserve-version
+attribute of the action in the currently installed version of the package is
+greater than that of the action in the downgraded version of the package.
+The value of
+.Sy preserve-version
+is a dot-separated sequence of non-negative integers, and an action without
+this attribute is treated as having the value
+.Sy 0 .
+Package developers should increase the value of this attribute whenever the
+format of the file changes in a way that older versions of the software are not
+able to read.
 .It
 The content of the file delivered by the downgraded version of the package is
 different from the content of the file delivered by the currently installed
@@ -509,12 +523,12 @@ or
 .Sy sysattr
 from its overlaid action.
 .Sy overlay-attributes
-is usually used in actions with
+is used in actions with
 .Sy overlay
 equal to
 .Sy allow
 or
-.Sy deny .
+.Sy true .
 When the value of
 .Sy overlay-attributes
 for
@@ -528,7 +542,7 @@ attributes:
 and
 .Sy mode
 if
-.Sy overlay
+.Sy overlay-attributes
 is equal to
 .Sy deny
 for a pair of overlaid and overlaying action.
@@ -694,6 +708,28 @@ by package developers:
 The SHA-1 hash of the uncompressed file.
 .It Sy chash
 The SHA-1 hash of the compressed file.
+.It Sy pkg.content-hash
+One or more hashes of the content of the file which use a stronger algorithm
+than SHA-1.
+Each value has the form
+.Ar extraction-method Ns \&: Ns Ar hash-algorithm Ns \&: Ns Ar digest .
+The extraction method is one of
+.Sy file
+.Pq the uncompressed file ,
+.Sy gzip
+.Pq the compressed file ,
+.Sy gelf
+.Pq the sections of an ELF file that are loaded into memory
+or
+.Sy gelf.unsigned
+.Po as
+.Sy gelf ,
+excluding any signature sections
+.Pc .
+The hash algorithm is normally
+.Sy sha512t_256 .
+Where these hashes are present, they are used in preference to the SHA-1 hashes
+to verify the content of the file.
 .It Sy pkg.size
 The size in bytes of the uncompressed file.
 .It Sy pkg.csize
@@ -860,7 +896,7 @@ arbitrarily selected by
 if not explicitly specified by a system administrator.
 .Pp
 The value can be a string of arbitrary length composed of alphanumeric
-characters and spaces.
+characters and hyphens.
 If the implementation itself can be versioned or is versioned, then the version
 should be specified at the end of the string, after a @ (expressed as a
 dot-separated sequence of non-negative integers).
@@ -1076,6 +1112,11 @@ the remainder of the
 .Sy fmri
 value is treated as a command in
 .Pa /usr/lib/fwenum
+that is run to check the firmware of the devices that are present.
+The other attributes of the action are passed to the command as
+.Ar name Ns = Ns Ar value
+arguments, and the dependency is satisfied if the command exits with status
+zero or does not exist.
 .It Sy group
 The dependency is required unless the package is on the image avoid list.
 Note that obsolete packages silently satisfy the group dependency.
@@ -1087,11 +1128,14 @@ subcommand in
 The dependency is ignored if the image is not a child image.
 If the image is a child image then the dependency is required to be present in
 the parent image.
-The package version matching for a
-.Sy parent
-dependency is the same as that used for
-.Sy incorporate
-dependencies.
+The package in the parent image must be at the specified version or greater.
+If the
+.Sy fmri
+is the special value
+.Sy feature/package/dependency/self ,
+which refers to the package that contains the dependency, then the parent image
+must have exactly the same version of the package installed, including the
+timestamp, and from the same publisher.
 .El
 .It Sy predicate
 The FMRI representing the predicate for
@@ -1357,6 +1401,32 @@ column, and
 .Sy pkg info
 shows its state as superseded.
 .El
+.It Sy pkg.depend.explicit-install
+When
+.Sy true ,
+the package is only installed when it is named explicitly on the
+.Xr pkg 1
+command line.
+It is not installed in order to satisfy a dependency of another package, or as
+a result of updating the image.
+.It Sy pkg.depend.install-hold
+The name of an install hold.
+When specific packages are installed, a package that has an install hold, and
+the packages that it incorporates, are not updated in order to satisfy the
+request unless a package with the same hold name is also specified on the
+command line.
+Specifying a package with the hold name
+.Ar name
+also releases holds with names of the form
+.Ar name Ns Sy \&. Ns Ar suffix .
+.It Sy pkg.additional-uninstall-on-uninstall
+One or more package FMRIs, without versions.
+When this package is uninstalled, the named packages are also uninstalled if
+they are installed.
+.It Sy pkg.additional-update-on-uninstall
+One or more package FMRIs, with versions.
+When this package is uninstalled, the named packages are updated to the
+specified versions.
 .It Sy pkg.summary
 A short, one-line description of the package.
 .El
@@ -1451,6 +1521,11 @@ Default value is
 .It Sy login-shell
 The user's default shell.
 Default value is empty.
+.It Sy shell-change-ok
+When
+.Sy true ,
+.Nm pkg Cm verify
+does not report an error if the login shell of the user has been changed.
 .It Sy group-list
 Secondary groups to which the user belongs.
 See
@@ -1468,7 +1543,7 @@ See
 .It Sy lastchg
 The number of days between January 1, 1970, and the date that the password was
 last modified.
-Default value is empty.
+If not specified, this is set to the date on which the user is created.
 See
 .Xr shadow 5 .
 .It Sy min
@@ -1727,31 +1802,44 @@ above for more information about
 .Sy parent
 dependencies.
 .Pp
+These constraints apply to non-global zones whose image is linked to that of
+the global zone, which is the case for zones with the
+.Xr lipkg 7 ,
+.Xr sparse 7
+and
+.Xr pkgsrc 7
+brands.
+They do not apply to zones with the
+.Xr ipkg 7
+brand, which are independent of the global zone.
+.Pp
 Because of restrictions that the global zone imposes on non-global zones, the
 non-global zones must have access to the packages of the global zone and must
 have a similar publisher configuration.
-The system repository provides access to the publishers configured in the
-global zone and information about how those publishers are configured.
-To prevent non-global zones from choosing different packages during
-installation or update, system publishers are ranked higher in the publisher
-search order than publishers configured in the non-global zone.
+Each publisher that is enabled in the global zone must also be enabled in the
+non-global zone, in the same order in the publisher search order, unless the
+.Sy nochild
+property is set on the publisher in the global zone.
+The publisher configuration of the global zone is copied into a non-global
+zone when the zone is installed.
 See the
 .Sy pkg set-publisher
 command in the
 .Xr pkg 1
 man page for information about publisher search order.
 .Pp
-To update all non-global zones on the system, use the
+When a package operation is performed in the global zone, the minimal changes
+necessary are made to non-global zones to bring them in sync with the changes
+made in the global zone.
+To also update the other packages in the non-global zones, use the
+.Fl r
+option to the
 .Sy pkg update
-command with no arguments in the global zone.
-This command operates on the global zone and on each non-global zone
-recursively.
-The minimal changes necessary are made to non-global zones to bring them in
-sync with the changes made in the global zone.
+command in the global zone.
 For example, suppose package
 .Sy foo
 is installed at version 1 in both the global zone and non-global zones, and
-suppose version 2 is available in a system repository.
+suppose version 2 is available from a configured publisher.
 If
 .Sy foo
 has a parent dependency, then
@@ -1766,7 +1854,9 @@ If
 does not have a parent dependency, then
 .Sy foo
 is updated to version 2 in the global zone but remains at version 1 in the
-non-global zones.
+non-global zones, unless the
+.Fl r
+option is used.
 .\"
 .Sh FACETS AND VARIANTS
 Software can have components that are optional and components that are mutually
@@ -1785,10 +1875,10 @@ Each facet and variant tag has a name and a value.
 A single action can have multiple facet and variant tags.
 Examples of components with multiple facet and variant tags include an
 architecture-specific header file that is used by developers, or a component
-that is only for a SPARC global zone.
+that is only for an x86 global zone.
 .Pp
 An example of a variant tag is
-.Sy variant.arch=sparc .
+.Sy variant.arch=i386 .
 An example of a facet tag is
 .Sy facet.devel=true .
 Facets and variants are often referred to without the leading
@@ -1993,8 +2083,9 @@ The following tags are in common use.
 .Bl -column -offset indent xxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxx
 .It Variant Name Ta Possible Values
 .It ------------ Ta ---------------
-.It Sy variant.arch Ta Sy sparc, i386
+.It Sy variant.arch Ta Sy i386, aarch64
 .It Sy variant.opensolaris.zone Ta Sy global, nonglobal
+.It Sy variant.opensolaris.imagetype Ta Sy full, partial
 .It Sy variant.debug.* Ta Sy true, false
 .El
 .Pp

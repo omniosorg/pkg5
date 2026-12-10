@@ -21,27 +21,30 @@
 
 #
 # Copyright (c) 2011, Oracle and/or its affiliates. All rights reserved.
+# Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 #
 
-
+#
 # A simple Makefile to build the dev-guide.
-# Examples:
 #
-#   $ make book      (makes the pdf using rst2pdf)
-#   $ make xmlbook   (makes docbook using rst2docbook)
-#   $ make check     (makes pdfs from each book fragment)
-#   $ make chpt1.pdf (makes a single pdf)
-#   $ make -e IGNORE_ERRORS=true chpt4.pdf
-#   $ make clobber
+#   $ make		(makes both the PDF and the HTML versions)
+#   $ make book		(makes the PDF using rst2pdf)
+#   $ make html		(makes a page of HTML per chapter using sphinx)
+#   $ make clean	(removes the generated files)
+#   $ make clobber	(also removes the downloaded tools)
 #
+# The tools needed (rst2pdf, sphinx and their dependencies) are installed
+# from PyPI into a python virtual environment beneath $(PROTO) the first time
+# that the book is built. This requires network access, and a C compiler in
+# order to build the python imaging module.
 #
-# Note: in order for the pdf to build, we need to have
-# library/python-2/python-imaging-26 installed, due to
-# the png logo we use in macros.txt, referenced by
-# developer-guide.txt
+# The results are placed in $(PROTO): book.pdf, and the html directory, which
+# also contains a copy of book.pdf and can be published as it is.
 #
 
-# set this to make the build to ignore errors in RST documents.
+PYTHON=		python3
+
+# set this to make the build ignore warnings from rst2pdf.
 IGNORE_ERRORS=
 
 BOOK_FRAGMENTS= developer-guide.txt	\
@@ -62,129 +65,110 @@ BOOK_FRAGMENTS= developer-guide.txt	\
 		appendix-a.txt		\
 		appendix-b.txt
 
-PROTO=../../proto/dev-guide
-DOCTMP=doctmp
-DOCTOOLS=doctools
-TOOLSPATH=$(DOCTOOLS)/lib/python2.6/site-packages
+# Page headers and footers, which are only used for the PDF.
+PDF_FRAGMENTS=	pagelayout.txt
 
-RST2PDF=@PYTHONPATH=$(TOOLSPATH) $(DOCTOOLS)/bin/rst2pdf -s $(STYLE) $(BOOK_OPT)
-STYLE=dev-guide.style
+IMAGES=		pkg-block-logo.png omnios-logo.png
+STYLE=		dev-guide.yaml
 
-# XXX unused at present - unsure if rst2docbook is correct, or whether we want
-# to go to the docutils xml, then apply XSLT et al to get to docbook instead.
-# For now, $RST2DOCBOOK gets used.
-RST2XML=PYTHONPATH=$(TOOLSPATH) $(DOCTOOLS)/bin/rst2xml.py --no-generator --no-file-insertion
+# The sphinx configuration, the front page of the HTML version, and the
+# script which prepares the fragments for sphinx.
+SPHINX_CONF=	conf.py sphinx-static/custom.css \
+		../../src/web/_themes/pkg-block-icon.png
+SPHINX_INDEX=	sphinx-index.txt
+SPHINX_PREP=	sphinx-prep.py
 
-RST2DOCBOOK=PYTHONPATH=$(TOOLSPATH) $(DOCTOOLS)/bin/rst2docbook.py \
-	--no-generator --no-file-insertion --doctype=book
-DOCBOOKRST_URL=http://docutils.sourceforge.net/sandbox/oliverr/docbook
-DOCBOOKRST_CMD=echo $(DOCBOOKRST_URL) | sed -e 's/http:\/\///g'
-DOCBOOKRST_PATH=$(DOCBOOKRST_CMD:sh)
+PROTO=		../../proto/dev-guide
+VENV=		$(PROTO)/venv
+HTMLDIR=	$(PROTO)/html
+SPHINXSRC=	$(PROTO)/sphinx
 
-# when building the pdf book, we add specific options here
-BOOK_OPT=
+RST2PDF=	$(VENV)/bin/rst2pdf
+SPHINXBUILD=	$(VENV)/bin/sphinx-build
 
-EASY_INSTALL=PYTHONPATH=$(TOOLSPATH) /usr/bin/easy_install
-GPATCH=/usr/bin/gpatch
-WGET=/usr/bin/wget
+# The jpeg library, which the python imaging module requires in order to
+# build, is delivered to /opt/ooce by ooce/library/libjpeg-turbo.
+PIPENV=		CPATH=/opt/ooce/include \
+		LIBRARY_PATH=/opt/ooce/lib/amd64 \
+		LDFLAGS=-Wl,-R/opt/ooce/lib/amd64
 
-# our version of docutils doesn't work with rst2pdf at the moment, so we need
-# to apply a patch to that code.  We apply a similar patch to docbook.py
-CREATEPDF=$(TOOLSPATH)/rst2pdf-0.16-py2.6.egg/rst2pdf/createpdf.py
-DOCBOOKPY=$(TOOLSPATH)/docutils-0.8.1-py2.6.egg/docutils/writers/docbook.py
+SED=		/usr/bin/sed
 
-VERSION_CMD=hg id -i || git log --pretty=format:'%h' -1..
-VERSION=$(VERSION_CMD:sh)
-DATE_CMD=date +%F:%R:%S-%Z
-DATE=$(DATE_CMD:sh)
+VERSION_CMD=	git log --pretty=format:'%h' -1
+VERSION=	$(VERSION_CMD:sh)
+DATE_CMD=	date +%F
+DATE=		$(DATE_CMD:sh)
+VERSTAMP=	$(DATE) $(VERSION)
 
-VERSTAMP=$(DATE) $(VERSION)
+# Convert bold/italic mentions of "Chapter x" into hyperlinks
+LINKIFY=	$(SED) -E \
+		-e 's/\*\*(Chapter [0-9]+)\*\*/`\1`_/g' \
+		-e 's/\*(Chapter [0-9]+)\*/`\1`_/g' \
+		-e 's/\*\*(Appendix [AB])\*\*/`\1`_/g' \
+		-e 's/\*(Appendix [AB])\*/`\1`_/g'
 
-all:	install
-install: rst2pdf proto book
+all:	book html
 
-# pull down a local copy of rst2pdf and rst2docbook.py
-tools:  rst2pdf rst2docbook proto
+book:	$(PROTO)/book.pdf
 
-rst2pdf: proto
-	@if [ ! -f $(CREATEPDF) ]; then \
-		$(EASY_INSTALL) --prefix=$(DOCTOOLS) rst2pdf; \
-		$(GPATCH) -f -R $(CREATEPDF) < createpdf.patch; \
-	fi
+html:	$(HTMLDIR)/index.html
 
-rst2docbook: rst2pdf
-	@if [ ! -f $(DOCBOOKPY) ]; then \
-		cd $(DOCTMP) ; \
-		$(WGET) -q -r -np $(DOCBOOKRST_URL); \
-		cd $(DOCBOOKRST_PATH); \
-		python setup.py install --prefix=../../../../../$(DOCTOOLS); \
-		cd ../../../../../ ; \
-		# XXX this is ugly; \
-		cp -r $(TOOLSPATH)/docutils $(TOOLSPATH)/docutils-0.8.1-py2.6.egg ; \
-		rm -rf $(TOOLSPATH)/docutils ; \
-		$(GPATCH) -f -R $(DOCBOOKPY) < docbook.patch; \
-	fi
+$(PROTO):
+	mkdir -p $@
 
-proto: doctmp doctools
+# Install the documentation tools.
+$(VENV)/.installed: requirements.txt
 	mkdir -p $(PROTO)
-	@cp macros.txt $(PROTO)
-	@echo ".. |version| replace:: $(VERSTAMP)" >> $(PROTO)/macros.txt
+	rm -rf $(VENV)
+	$(PYTHON) -m venv $(VENV)
+	$(PIPENV) $(VENV)/bin/pip install --quiet -r requirements.txt
+	touch $@
 
-doctools:
-	mkdir -p $(TOOLSPATH)
+tools:	$(VENV)/.installed
 
-doctmp:
-	mkdir $(DOCTMP)
+# The macros are appended to the end of each book.  Image paths in macros.txt
+# are relative to $(PROTO), which is where the PDF is built.
+$(PROTO)/macros.txt: $(PROTO) macros.txt FRC
+	cp macros.txt $@
+	echo ".. |version| replace:: $(VERSTAMP)" >> $@
 
-# tries to build all fragments, then builds the book itself
-check:	$(BOOK_FRAGMENTS:%.txt=$(PROTO)/%.pdf) book
-copy:	$(BOOK_FRAGMENTS:%.txt=$(PROTO)/%.txt)
+$(PROTO)/book.txt: $(BOOK_FRAGMENTS) $(PDF_FRAGMENTS) $(PROTO)/macros.txt
+	cat $(BOOK_FRAGMENTS) $(PDF_FRAGMENTS) | $(LINKIFY) > $@
+	cat $(PROTO)/macros.txt >> $@
 
-book: booktxt
-	$(MAKE) BOOK_OPT=-b1 $(PROTO)/book.pdf
-
-xmlbook: booktxt
-	$(MAKE) $(PROTO)/book.xml
-
-booktxt: proto
-	# Convert bold/italic mentions of "Chapter x" into hyperlinks
-	# and concatenate into a single file, to render our book
-	cat $(BOOK_FRAGMENTS) | \
-		gsed -re 's#\*\*(Chapter [0-9]+)\*\*#`\1`_#g' | \
-		gsed -re 's#\*(Chapter [0-9]+)\*#`\1`_#g' | \
-		gsed -re 's#\*\*(Appendix [AB])\*\*#`\1`_#g' | \
-		gsed -re 's#\*(Appendix [AB])\*#`\1`_#g' > $(PROTO)/book.txt
-
-	@# XXX this is ugly, but means we get to reuse the %.pdf & %.xml targets
-	cp $(PROTO)/book.txt book.txt
-
-$(PROTO)/%.txt: proto
-	cp $*.txt $(PROTO)
-	@cat $(PROTO)/macros.txt >> $(PROTO)/$*.txt
-
-$(PROTO)/%.pdf: tools proto $(PROTO)/%.txt
-	@print "creating $(PROTO)/$*.pdf"
-	$(RST2PDF) -o $@ $(PROTO)/$*.txt 2> $(DOCTMP)/$*.rst-output.txt
-	@if [ -s $(DOCTMP)/$*.rst-output.txt ]; then \
-		print "Errors/warnings found in $*.txt"; \
-		cat $(DOCTMP)/$*.rst-output.txt; \
+$(PROTO)/book.pdf: $(VENV)/.installed $(PROTO)/book.txt $(STYLE) $(IMAGES)
+	$(RST2PDF) -s $(STYLE) -b1 -o $@ $(PROTO)/book.txt \
+	    2> $(PROTO)/rst2pdf.err; \
+	if [ -s $(PROTO)/rst2pdf.err ]; then \
+		echo "Errors/warnings found building $@"; \
+		cat $(PROTO)/rst2pdf.err; \
 		if [ -z "$(IGNORE_ERRORS)" ]; then \
-			rm $(DOCTMP)/$*.rst-output.txt; \
-			exit 1;\
+			rm -f $@; \
+			exit 1; \
 		fi; \
-	fi;
+	fi
 
-$(PROTO)/%.xml: tools proto $(PROTO)/%.txt
-	@print "creating $(PROTO)/$*.xml"
-	$(RST2DOCBOOK) $(PROTO)/$*.txt $@
-
-# convenience targets to build a single fragment
-%.txt: $(PROTO)/%.txt
-%.pdf: $(PROTO)/%.txt $(PROTO)/%.pdf
+# For HTML, each fragment becomes a page.  The fragments are first copied to
+# $(SPHINXSRC), with some changes; see $(SPHINX_PREP).  A copy of the PDF is
+# placed alongside the pages, since the front page links to it.
+$(HTMLDIR)/index.html: $(VENV)/.installed $(BOOK_FRAGMENTS) macros.txt \
+    $(IMAGES) $(SPHINX_CONF) $(SPHINX_INDEX) $(SPHINX_PREP) $(PROTO)/book.pdf
+	rm -rf $(SPHINXSRC) $(HTMLDIR)
+	mkdir -p $(SPHINXSRC)
+	$(PYTHON) $(SPHINX_PREP) $(SPHINXSRC) $(BOOK_FRAGMENTS)
+	cp $(SPHINX_INDEX) $(SPHINXSRC)/index.rst
+	cp pkg-block-logo.png $(SPHINXSRC)
+	$(SPHINXBUILD) -q -W -b html -c . -d $(PROTO)/doctrees \
+	    -D version="$(VERSION)" -D release="$(VERSTAMP)" \
+	    $(SPHINXSRC) $(HTMLDIR)
+	cp $(PROTO)/book.pdf $(HTMLDIR)
 
 clean:
-	rm -rf $(PROTO) $(DOCTMP)
+	rm -f $(PROTO)/book.txt $(PROTO)/book.pdf $(PROTO)/macros.txt
+	rm -f $(PROTO)/rst2pdf.err
+	rm -rf $(HTMLDIR) $(SPHINXSRC) $(PROTO)/doctrees
 
-clobber: clean
-	rm -rf $(DOCTOOLS)
+clobber:
+	rm -rf $(PROTO)
 
+FRC:

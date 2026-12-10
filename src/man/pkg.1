@@ -1,7 +1,7 @@
 .\" Copyright (c) 2007, 2016, Oracle and/or its affiliates. All rights reserved.
 .\" Copyright 2024 Oxide Computer Company
 .\" Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
-.Dd November 27, 2026
+.Dd December 7, 2026
 .Dt PKG 1
 .Os
 .Sh NAME
@@ -135,18 +135,10 @@
 .Cm apply-hot-fix
 .Bk -words
 .Op Fl nvq
-.Op Fl C Ar n
-.Oo Fl g Ar path_or_uri Oc Ns ...
 .br
 .Oo Fl R | Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
-.br
-.Op Fl \-accept
-.Op Fl \-ignore-missing
-.Op Fl \-licenses
-.Op Fl \-no-index
-.Op Fl \-no-refresh
 .br
 .Op Fl \-no-be-activate | Oo Fl t | Fl \-temp-be-activate Oc
 .Op Fl \-no-backup-be | Fl \-require-backup-be
@@ -318,7 +310,7 @@
 .Pp
 .Nm
 .Cm variant
-.Op Fl HAiv
+.Op Fl Haiv
 .Op Fl F Ar format
 .Op Ar variant_pattern No ...
 .\" change-variant
@@ -653,6 +645,10 @@ is
 See the
 .Sx Environment Variables
 section for more information.
+.It Fl \&-no-network-cache
+Ask any caches between the client and the package repositories, such as HTTP
+proxies, to fetch fresh copies of the data that is requested rather than
+returning cached copies.
 .It Fl \&-with-be Ar path
 Run using python components from a boot environment mounted at
 .Ar path .
@@ -937,7 +933,7 @@ and, if not, a power cycle will automatically revert to the previous boot
 environment.
 Temporary activation can be enabled by default for updates to an image via the
 .Sy temp-be-activation
-package property; if this is set then it is not necessary to specify the
+image property; if this is set then it is not necessary to specify the
 .Fl \-temp-be-activate
 option manually.
 .It Fl \-no-backup-be
@@ -1007,6 +1003,9 @@ If the actuators do not finish within the given
 in seconds,
 .Nm
 will continue operation and exit with return code 8.
+The timeout is not currently enforced on illumos, where this option behaves in
+the same way as
+.Fl \-sync-actuators .
 .El
 .Ed
 .\" exact-install
@@ -1253,7 +1252,7 @@ This option can be used to override the default policy set on the image, refer
 to
 .Sy default-recurse
 in the
-.Sx Package Properties
+.Sx Image Properties
 section.
 Even with this option, when you run
 .Nm
@@ -1272,18 +1271,10 @@ command above.
 .Cm apply-hot-fix
 .Bk -words
 .Op Fl nvq
-.Op Fl C Ar n
-.Oo Fl g Ar path_or_uri Oc Ns ...
 .br
 .Oo Fl R | Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
-.br
-.Op Fl \-accept
-.Op Fl \-ignore-missing
-.Op Fl \-licenses
-.Op Fl \-no-index
-.Op Fl \-no-refresh
 .br
 .Op Fl \-no-be-activate | Oo Fl t | Fl \-temp-be-activate Oc
 .Op Fl \-no-backup-be | Fl \-require-backup-be
@@ -2343,7 +2334,7 @@ command above.
 .Pp
 .Nm
 .Cm variant
-.Op Fl HAiv
+.Op Fl Haiv
 .Op Fl F Ar format
 .Op Ar variant_pattern No ...
 .Bd -ragged -offset Ds
@@ -3128,7 +3119,7 @@ The name of the operation.
 A summary of the outcome of this operation.
 .It Cm reason
 Additional information on the outcome of this operation.
-.It Cm release_note
+.It Cm release_notes
 Indicates whether this operation generated release notes.
 .It Cm snapshot
 The snapshot taken during this operation.
@@ -3246,7 +3237,7 @@ option can be specified to disable recursion for this invocation.
 Refer to
 .Sy default-recurse
 in the
-.Sx Package Properties
+.Sx Image Properties
 section for more information.
 .Ed
 .\" version
@@ -3707,8 +3698,10 @@ Default value:
 NB: The
 .Sy sparse
 brand installer sets this property to
-.Cm reject
-for sparse zone images.
+.Cm ignore
+while a sparse zone is being installed, and to
+.Cm warn
+once installation is complete.
 .\" flush-content-cache-on-success
 .It Cm flush-content-cache-on-success
 .Pq boolean
@@ -4487,5 +4480,4 @@ and may change at any time.
 .Xr pkg 7 ,
 .Xr beadm 8 ,
 .Xr pkg.depotd 8 ,
-.Xr pkg.sysrepo 8 ,
 .Xr zoneadm 8
