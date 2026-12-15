@@ -1,7 +1,7 @@
 .\" Copyright (c) 2007, 2016, Oracle and/or its affiliates. All rights reserved.
 .\" Copyright 2024 Oxide Computer Company
 .\" Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
-.Dd December 7, 2026
+.Dd December 15, 2026
 .Dt PKG 1
 .Os
 .Sh NAME
@@ -32,6 +32,7 @@
 .Oo Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-accept
 .Op Fl \-licenses
@@ -57,6 +58,7 @@
 .Op Fl nvq
 .Op Fl C Ar n
 .Oo Fl g Ar path_or_uri Oc Ns ...
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-accept
 .Op Fl \-licenses
@@ -84,6 +86,7 @@
 .Oo Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-ignore-missing
 .Op Fl \-no-index
@@ -110,6 +113,7 @@
 .Oo Fl R | Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-accept
 .Op Fl \-ignore-missing
@@ -160,6 +164,7 @@
 .Oo Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-ignore-missing
 .Op Fl \-no-index
@@ -325,6 +330,7 @@
 .Oo Fl R | Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-accept
 .Op Fl \-licenses
@@ -358,6 +364,7 @@
 .Oo Fl R | Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-accept
 .Op Fl \-licenses
@@ -693,6 +700,7 @@ regular basis.
 .Oo Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-accept
 .Op Fl \-licenses
@@ -830,6 +838,46 @@ Use the
 .Nm
 .Cm publisher
 command to see which publishers are configured in the image.
+.It Fl I
+Ignore all linked child images, such as non-global zones, for the duration of
+this operation.
+Child images are not checked for a publisher configuration that is consistent
+with this image, are not modified to keep them in sync with this image, and the
+operation is not run in them even if the
+.Fl r
+option is specified or the
+.Sy default-recurse
+image property is set.
+.Pp
+Ignoring child images can leave them out of sync with this image, so this
+option is intended for troubleshooting and recovery, such as when a problem
+with a child image prevents an operation from being carried out in the parent
+image, and should not be used on a regular basis.
+A later operation which does not ignore them will bring them back into sync.
+.Pp
+The
+.Fl I
+option cannot be used with the
+.Fl i
+option.
+.It Fl i Ar li-name
+Ignore the specified linked child image, as described for the
+.Fl I
+option, while continuing to process any other child images as usual.
+Linked image names have the form
+.Ar type : Ns Ar name ;
+for example, a non-global zone called
+.Sy web
+is named
+.Sy zone:web .
+The
+.Fl i
+option can be specified multiple times.
+The
+.Fl i
+option cannot be used with the
+.Fl I
+option.
 .It Fl n
 Perform a trial run of the operation with no package changes made.
 .It Fl q
@@ -1016,6 +1064,7 @@ the same way as
 .Op Fl nvq
 .Op Fl C Ar n
 .Oo Fl g Ar path_or_uri Oc Ns ...
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-accept
 .Op Fl \-licenses
@@ -1100,6 +1149,7 @@ sub-command above.
 .Oo Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-ignore-missing
 .Op Fl \-no-index
@@ -1157,6 +1207,7 @@ command above.
 .Oo Fl R | Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-accept
 .Op Fl \-ignore-missing
@@ -1327,6 +1378,7 @@ command above.
 .Oo Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-ignore-missing
 .Op Fl \-no-index
@@ -2391,6 +2443,7 @@ options.
 .Oo Fl R | Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-accept
 .Op Fl \-licenses
@@ -2484,6 +2537,7 @@ command) that are hidden by an inherited facet with the same name.
 .Oo Fl R | Fl r
 .Oo Oo Fl z Ar zonename Oc Ns ... | Oo Fl Z Ar zonename Oc Ns ... Oc
 .Oc
+.Oo Fl I | Oo Fl i Ar li-name Oc Ns ... Oc
 .br
 .Op Fl \-accept
 .Op Fl \-licenses
