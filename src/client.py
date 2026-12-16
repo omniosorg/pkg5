@@ -364,11 +364,16 @@ def usage(
     # the default-recurse image property set to true, -R makes no sense
     recurseoptsnoR = "            [-r [-z zonename... | -Z zonename...]]\n"
 
+    # Options to skip linked child images, for those operations that would
+    # otherwise check them and keep them in sync with this image.
+    ignoreopts = "            [-I | -i li-name ...]\n"
+
     basic_usage["install"] = _(
         "[-nvq] [-C n] [-g path_or_uri ...]\n"
         "            [--no-index] [--no-refresh] [--licenses] [--accept]\n"
         + beopts
         + recurseoptsnoR
+        + ignoreopts
         + "            [--sync-actuators | --sync-actuators-timeout timeout]\n"
         "            [--reject pkg_fmri_pattern ... ] pkg_fmri_pattern ..."
     )
@@ -376,6 +381,7 @@ def usage(
         "[-nvq] [-C n] [--ignore-missing] [--no-index]\n"
         + beopts
         + recurseoptsnoR
+        + ignoreopts
         + "            [--sync-actuators | --sync-actuators-timeout timeout]\n"
         "            pkg_fmri_pattern ..."
     )
@@ -384,6 +390,7 @@ def usage(
         "            [--no-index] [--no-refresh] [--licenses] [--accept]\n"
         + beopts
         + recurseopts
+        + ignoreopts
         + "            [--sync-actuators | --sync-actuators-timeout timeout]\n"
         "            [--reject pkg_fmri_pattern ...] [pkg_fmri_pattern ...]"
     )
@@ -398,6 +405,7 @@ def usage(
         "[-nvq] [-C n] [--ignore-missing] [--no-index]\n"
         + beopts
         + recurseoptsnoR
+        + ignoreopts
         + "            [--sync-actuators | --sync-actuators-timeout timeout]"
     )
 
@@ -499,6 +507,7 @@ def usage(
         "            [--licenses] [--no-index] [--no-refresh]\n"
         + beopts
         + recurseopts
+        + ignoreopts
         + "            [--sync-actuators | --sync-actuators-timeout timeout]\n"
         "            [--reject pkg_fmri_pattern ... ]\n"
         "            <variant_spec>=<instance> ..."
@@ -509,6 +518,7 @@ def usage(
         "            [--licenses] [--no-index] [--no-refresh]\n"
         + beopts
         + recurseopts
+        + ignoreopts
         + "            [--sync-actuators | --sync-actuators-timeout timeout]\n"
         "            [--reject pkg_fmri_pattern ... ]\n"
         "            <facet_spec>=[True|False|None] ..."
@@ -571,6 +581,7 @@ def usage(
         "[-nvq] [-C n] [-g path_or_uri ...] [--accept]\n"
         "            [--licenses] [--no-index] [--no-refresh]\n"
         + beopts
+        + ignoreopts
         + "            [--reject pkg_fmri_pattern ... ] pkg_fmri_pattern ..."
     )
     adv_usage["dehydrate"] = _("[-nvq] [-p publisher ...]")
@@ -579,11 +590,11 @@ def usage(
     adv_usage["clean"] = "[-v]"
 
     priv_usage["remote"] = _("--ctlfd=file_descriptor --progfd=file_descriptor")
-    priv_usage["list-linked"] = _("-H")
+    priv_usage["list-linked"] = _("[-H] [-I | -i <li-name> ...]")
     priv_usage["attach-linked"] = _(
         "[-fnvq] [-C n] [--accept] [--licenses] [--no-index]\n"
         "            [--no-refresh] [--no-pkg-updates] [--linked-md-only]\n"
-        "            [--allow-relink]\n"
+        "            [--allow-relink] [-I | -i <li-name> ...]\n"
         "            [--prop-linked <propname>=<propvalue> ...]\n"
         "            (-c|-p) <li-name> <dir>"
     )
@@ -597,12 +608,14 @@ def usage(
     priv_usage["sync-linked"] = _(
         "[-nvq] [-C n] [--accept] [--licenses] [--no-index]\n"
         "            [--no-refresh] [--no-parent-sync] [--no-pkg-updates]\n"
-        "            [--linked-md-only] [-a|-l <name>]"
+        "            [--linked-md-only] [-I | -i <li-name> ...]\n"
+        "            [-a|-l <name>]"
     )
     priv_usage["set-property-linked"] = _(
         "[-nvq] [--accept] [--licenses] [--no-index] [--no-refresh]\n"
         "            [--no-parent-sync] [--no-pkg-updates]\n"
-        "            [--linked-md-only] <propname>=<propvalue> ..."
+        "            [--linked-md-only] [-I | -i <li-name> ...]\n"
+        "            <propname>=<propvalue> ..."
     )
     priv_usage["copy-publishers-from"] = _("<dir>")
     priv_usage["list-uuids"] = ""
@@ -6184,7 +6197,7 @@ def list_facet(
 
 
 def list_linked(op, api_inst, pargs, li_ignore, omit_headers):
-    """pkg list-linked [-H]
+    """pkg list-linked [-H] [-I | -i <li-name> ...]
 
     List all the linked images known to the current image."""
 
@@ -6348,7 +6361,8 @@ def set_property_linked(
     """pkg set-property-linked
         [-nvq] [--accept] [--licenses] [--no-index] [--no-refresh]
         [--no-parent-sync] [--no-pkg-updates]
-        [--linked-md-only] <propname>=<propvalue> ...
+        [--linked-md-only] [-I | -i <li-name> ...]
+        <propname>=<propvalue> ...
 
     Change the specified linked image properties.  This may result in
     updating the package contents of a child image."""
@@ -6449,7 +6463,8 @@ def sync_linked(
     """pkg sync-linked [-a|-l <li-name>]
         [-nvq] [--accept] [--licenses] [--no-index] [--no-refresh]
         [--no-parent-sync] [--no-pkg-updates]
-        [--linked-md-only] [-a|-l <name>]
+        [--linked-md-only] [-I | -i <li-name> ...]
+        [-a|-l <name>]
 
     Sync one or more child images with their parent image."""
 
@@ -6543,7 +6558,7 @@ def attach_linked(
     """pkg attach-linked
         [-fnvq] [--accept] [--licenses] [--no-index] [--no-refresh]
         [--no-pkg-updates] [--linked-md-only]
-        [--allow-relink]
+        [--allow-relink] [-I | -i <li-name> ...]
         [--parsable-version=<version>]
         [--prop-linked <propname>=<propvalue> ...]
         (-c|-p) <li-name> <dir>
