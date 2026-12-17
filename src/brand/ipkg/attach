@@ -23,7 +23,7 @@
 #
 # Copyright (c) 2008, 2011, Oracle and/or its affiliates. All rights reserved.
 # Copyright 2015, OmniTI Computer Consulting, Inc. All rights reserved.
-# Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
+# Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 #
 
 . /usr/lib/brand/ipkg/common.ksh
@@ -350,12 +350,11 @@ echo $variant | IFS=" " read variantname variantval
 gz_entire_fmri=$(get_entire_incorp)
 
 #
-# If entire isn't installed, create an array of global zone core-os
-# incorporations.
+# Create a list of the global zone core-os incorporations. As well as
+# entire, if it is installed, this includes the incorporation which
+# constrains the versions of the illumos packages.
 #
-if [[ -z $gz_entire_fmri ]]; then
-	gather_incorporations gz_incorporations
-fi
+gather_incorporations gz_incorporations
 
 #
 # We're done with the global zone: switch images to the non-global
@@ -373,13 +372,19 @@ ngz_entire_fmri=$(get_entire_incorp)
 
 #
 # Create the list of incorporations we wish to install/update in the
-# ngz.
+# ngz. If the gz has entire then this is entire along with each of the
+# other gz incorporations which is also installed in the ngz. Otherwise it
+# is all of the gz incorporations.
 #
-typeset -n incorp_list
+typeset incorp_list=
 if [[ -n $gz_entire_fmri ]]; then
-    incorp_list=gz_entire_fmri
+	incorp_list=$gz_entire_fmri
+	for fmri in $gz_incorporations; do
+		[[ $fmri == entire@* ]] && continue
+		lc_pkg list -q pkg:/${fmri%@*} && incorp_list+=" $fmri"
+	done
 else
-    incorp_list=gz_incorporations
+	incorp_list=$gz_incorporations
 fi
 
 # Some packages have been renamed and as a result the old package name does
@@ -459,6 +464,10 @@ if [[ -n $gz_entire_fmri && -z $ngz_entire_fmri ]]; then
 fi
 
 lc_pkg -v install --accept --no-refresh $incorp_list || \
+    pkg_err_check "$f_update"
+
+# Run one last update to catch packages outside the incorporations.
+lc_pkg -v update --accept --no-refresh $incorp_list '*' || \
     pkg_err_check "$f_update"
 
 log "\n$m_sync_done"
