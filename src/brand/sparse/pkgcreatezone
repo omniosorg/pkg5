@@ -203,6 +203,10 @@ printf "$m_core\n"
 lc_pkg $verbose_mode install --accept --no-index --no-refresh $pkglist || \
     pkg_err_check "$f_pkg"
 
+# The image had no /etc when the overlays were mounted, so they are added to
+# the zone's vfstab here.
+ACTIVE_DS=$ZONEPATH_DS/ROOT/$BENAME vfstab_overlays
+
 printf "$m_smf"
 PROFILEDIR=$ZONEROOT/etc/svc/profile
 cp /usr/lib/brand/$ZONEBRAND/profile.xml $PROFILEDIR/platform_$ZONEBRAND.xml

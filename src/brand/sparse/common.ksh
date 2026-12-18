@@ -11,7 +11,7 @@
 #
 # }}}
 
-# Copyright 2017 OmniOS Community Edition (OmniOSce) Association.
+# Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 
 . /usr/lib/brand/ipkg/common.ksh
 
@@ -68,16 +68,25 @@ mount_overlays()
 			touch $keyf
 			/bin/chmod S+vimmutable $keyf
 		fi
-		if [ -d $ZONEPATH/root/etc ] && \
-		    ! egrep -s "^$ACTIVE_DS/$ds " $ZONEPATH/root/etc/vfstab
-		    then
-			# Add the overlay to the zone vfstab. This ensures that
-			# it is properly mounted when mounting alternate
-			# BEs, such as when doing new-be pkg update.
-			cat <<- EOM >> $ZONEPATH/root/etc/vfstab
-				$ACTIVE_DS/$ds - /$mp zfs - no -
-			EOM
-		fi
+	done
+	vfstab_overlays
+}
+
+# Add the overlays to the zone vfstab. This ensures that they are properly
+# mounted when mounting alternate BEs, such as when doing new-be pkg update.
+vfstab_overlays()
+{
+	typeset vfstab=$ZONEPATH/root/etc/vfstab
+
+	[ $sparsedebug -gt 1 ] && echo "vfstab_overlays()"
+	[ -d $ZONEPATH/root/etc ] || return
+	for ov in $overlays; do
+		ds=${ov%:*}
+		mp=${ov#*:}
+		egrep -s "^$ACTIVE_DS/$ds " $vfstab && continue
+		cat <<- EOM >> $vfstab
+			$ACTIVE_DS/$ds - /$mp zfs - no -
+		EOM
 	done
 }
 
