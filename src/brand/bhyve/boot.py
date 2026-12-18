@@ -15,6 +15,7 @@
 
 # Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2026 EFit Partners
+# Copyright 2026 Chris Fraire <cfraire@me.com>
 
 import bundle
 import bootlib
@@ -36,6 +37,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import stat
 import sys
 import tempfile
 import time
@@ -815,8 +817,11 @@ if v is not False:
     if v is True:
         opts["vnc"] = "on"
 
-    # The VNC options need to be processed in order to extract and mask
-    # the 'password' attribute and to handle aliases for other elements.
+    # The VNC options need to be processed in order to extract and mask the
+    # 'password' and 'passfile' attributes and to handle aliases for other
+    # elements.
+    has_password = False
+    has_passfile = False
     vopts = expandopts(opts["vnc"])
     for k, v in list(vopts.items()):
         if not len(v):
@@ -833,6 +838,14 @@ if v is not False:
         elif k == "password":
             vncpassword = bootlib.file_or_string(v)
             del vopts[k]
+            has_password = True
+        elif k == "passfile":
+            vncpassword = bootlib.passfile_read(v, z.zonepath)
+            del vopts[k]
+            has_passfile = True
+
+    if has_password and has_passfile:
+        fatal("vnc 'password' and 'passfile' cannot be used together")
 
     opts["vnc"] = collapseopts(vopts)
 
