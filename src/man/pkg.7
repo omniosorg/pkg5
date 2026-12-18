@@ -2,7 +2,7 @@
 .\" Copyright (c) 2009, 2024, Oracle and/or its affiliates. All rights reserved.
 .\" Copyright (c) 2012, OmniTI Computer Consulting, Inc. All rights reserved.
 .\" Copyright 2024 OmniOS Community Edition (OmniOSce) Association.
-.Dd December 7, 2026
+.Dd December 17, 2026
 .Dt PKG 7
 .Os
 .Sh NAME
@@ -2022,10 +2022,10 @@ variant explicitly set, as shown in the following example:
 .Bd -literal -offset indent
 file group=sys mode=0644 overlay=allow owner=root \e
     path=etc/motd pkg.csize=115 pkg.size=103 preserve=true \e
-    variant.debug.osnet=true
+    variant.debug.illumos=true
 file group=sys mode=0644 overlay=allow owner=root \e
     path=etc/motd pkg.csize=68 pkg.size=48 preserve=true \e
-    variant.debug.osnet=false
+    variant.debug.illumos=false
 .Ed
 .Pp
 The variant value must be set on the image in order for a package using the
